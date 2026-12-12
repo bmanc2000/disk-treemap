@@ -26,6 +26,20 @@ pub struct Settings {
     pub panel_opacity: f32,
     /// Blur radius behind the floating panels, in points; 0 turns it off.
     pub panel_blur: f32,
+    /// Tile colour scheme: "vivid", "classic", "deep" or "colorblind".
+    pub tile_colors: String,
+    /// How far each floating panel has been dragged from its default place, in points.
+    pub panel_offsets: PanelOffsets,
+}
+
+/// Offsets of the floating panels from their default places.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelOffsets {
+    pub command_bar: [f32; 2],
+    pub explorer: [f32; 2],
+    pub details: [f32; 2],
+    pub status: [f32; 2],
 }
 
 impl Default for Settings {
@@ -41,6 +55,8 @@ impl Default for Settings {
             tree_width: 320.0,
             panel_opacity: 0.72,
             panel_blur: 16.0,
+            tile_colors: "vivid".into(),
+            panel_offsets: PanelOffsets::default(),
         }
     }
 }

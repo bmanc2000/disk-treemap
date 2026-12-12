@@ -18,6 +18,8 @@ pub enum Icon {
     Folder,
     File,
     Warn,
+    /// Six dots: "drag me".
+    Grip,
 }
 
 /// Paint `icon` centred in `rect`.
@@ -128,6 +130,18 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 (4.0, 14.0),
             ]);
             line(&[(9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
+        }
+        Icon::Grip => {
+            for (x, y) in [
+                (6.0, 4.0),
+                (10.0, 4.0),
+                (6.0, 8.0),
+                (10.0, 8.0),
+                (6.0, 12.0),
+                (10.0, 12.0),
+            ] {
+                p.circle_filled(pt(x, y), 1.2 * s, color);
+            }
         }
         Icon::Warn => {
             closed(&[(8.0, 2.0), (14.5, 13.5), (1.5, 13.5)]);

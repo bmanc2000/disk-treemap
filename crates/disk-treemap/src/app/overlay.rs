@@ -6,10 +6,12 @@ use super::{
 };
 use crate::blur::{self, Backdrop};
 use crate::icons::{self, Icon};
+use crate::settings::PanelOffsets;
 use crate::{style, tree};
 use dtm_core::{format, Category, DirNode, DirState};
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, Id, Layout, Margin, Order, Rect, RichText, Sense,
+    self, Align, Align2, Color32, CursorIcon, Id, Layout, Margin, Order, Pos2, Rect, Response,
+    RichText, Sense, Vec2,
 };
 use std::sync::Arc;
 
@@ -41,19 +43,31 @@ impl App {
             let finished = !self.scanning();
             let totals = self.breakdown.get(focus, finished, ctx);
             if let Some(sel) = self.selection.clone() {
-                let max_h = map.bottom() - EDGE - panels_top - 56.0;
-                egui::Area::new(Id::unique("details-panel"))
+                let pos = place(
+                    egui::pos2(map.right() - EDGE - DETAILS_W, panels_top),
+                    self.settings.panel_offsets.details,
+                    Rect::from_min_max(
+                        egui::pos2(map.left() - DETAILS_W + 80.0, map.top()),
+                        egui::pos2(map.right() - 80.0, map.bottom() - 60.0),
+                    ),
+                );
+                let max_h = map.bottom() - EDGE - pos.y - 10.0;
+                let r = egui::Area::new(Id::unique("details-panel"))
                     .order(Order::Middle)
-                    .fixed_pos(egui::pos2(map.right() - EDGE - DETAILS_W, panels_top))
+                    .fixed_pos(pos)
+                    .sense(Sense::drag())
                     .constrain(false)
                     .show(ctx, |ui| {
                         let frame = style::glass_frame(ui.visuals()).inner_margin(14.0);
                         blur::glass(ui, frame, blur::SLOT_DETAILS, backdrop, |ui| {
                             ui.set_width(DETAILS_W - 30.0);
                             ui.set_max_height(max_h.max(120.0));
+                            grip(ui, Align2::RIGHT_TOP);
                             details(ui, &sel, focus, totals.as_deref(), actions);
                         });
-                    });
+                    })
+                    .response;
+                self.drag_panel(ctx, &r, |o| &mut o.details);
             }
         }
         self.status_pill(ctx, map, backdrop, cmds);
@@ -70,10 +84,17 @@ impl App {
         let can_up = self.focus_parent().is_some();
         let scanning = self.scanning();
         let crumbs_w = (map.width() * 0.45 - 260.0).clamp(120.0, 520.0);
-        egui::Area::new(Id::unique("command-bar"))
+        let pos = place(
+            egui::pos2(map.center().x, map.top() + EDGE),
+            self.settings.panel_offsets.command_bar,
+            map.shrink2(egui::vec2(100.0, 0.0))
+                .with_max_y(map.bottom() - 50.0),
+        );
+        let r = egui::Area::new(Id::unique("command-bar"))
             .order(Order::Middle)
             .pivot(Align2::CENTER_TOP)
-            .fixed_pos(egui::pos2(map.center().x, map.top() + EDGE))
+            .fixed_pos(pos)
+            .sense(Sense::drag())
             .constrain(false)
             .show(ctx, |ui| {
                 let frame = style::glass_frame(ui.visuals())
@@ -83,6 +104,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.spacing_mut().button_padding = egui::vec2(8.0, 6.0);
+                        grip(ui, Align2::LEFT_CENTER);
                         self.drive_picker(ui, cmds);
                         ui.separator();
                         let r = icons::button(ui, Icon::Up, false, can_up).on_hover_text(format!(
@@ -134,7 +156,30 @@ impl App {
                         }
                     });
                 });
-            });
+            })
+            .response;
+        self.drag_panel(ctx, &r, |o| &mut o.command_bar);
+    }
+
+    /// Move a panel by the amount its background was dragged, and save once the drag ends.
+    fn drag_panel(
+        &mut self,
+        ctx: &egui::Context,
+        r: &Response,
+        which: impl Fn(&mut PanelOffsets) -> &mut [f32; 2],
+    ) {
+        if r.dragged() {
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+            let d = r.drag_delta();
+            let o = which(&mut self.settings.panel_offsets);
+            o[0] += d.x;
+            o[1] += d.y;
+        } else if r.hovered() {
+            ctx.set_cursor_icon(CursorIcon::Grab);
+        }
+        if r.drag_stopped() {
+            self.settings.save();
+        }
     }
 
     fn drive_picker(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Cmd>) {
@@ -176,10 +221,16 @@ impl App {
     ) {
         let max_w = (map.width() * 0.45).max(TREE_MIN_W);
         let w = self.settings.tree_width.clamp(TREE_MIN_W, max_w);
-        let rect = Rect::from_min_max(
+        // It keeps reaching down to the bottom edge, so dragging it down makes it shorter.
+        let pos = place(
             egui::pos2(map.left() + EDGE, top),
-            egui::pos2(map.left() + EDGE + w, map.bottom() - EDGE),
+            self.settings.panel_offsets.explorer,
+            Rect::from_min_max(
+                egui::pos2(map.left() - w + 80.0, map.top()),
+                egui::pos2(map.right() - 80.0, map.bottom() - EDGE - 160.0),
+            ),
         );
+        let rect = Rect::from_min_max(pos, egui::pos2(pos.x + w, map.bottom() - EDGE));
         if rect.height() < 120.0 {
             return;
         }
@@ -193,9 +244,10 @@ impl App {
         let inner = rect.size() - margin.sum() - egui::vec2(2.0, 2.0);
         let reveal = std::mem::take(&mut self.reveal_in_tree);
         let mut new_width = None;
-        egui::Area::new(Id::unique("explorer-panel"))
+        let area = egui::Area::new(Id::unique("explorer-panel"))
             .order(Order::Middle)
             .fixed_pos(rect.min)
+            .sense(Sense::drag())
             .constrain(false)
             .show(ctx, |ui| {
                 let frame = style::glass_frame(ui.visuals()).inner_margin(margin);
@@ -203,7 +255,7 @@ impl App {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
                     ui.horizontal(|ui| {
-                        ui.add_space(6.0);
+                        grip(ui, Align2::LEFT_CENTER);
                         ui.label(RichText::new("Explorer").strong());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(6.0);
@@ -236,6 +288,7 @@ impl App {
                     new_width = Some(w);
                 }
             });
+        self.drag_panel(ctx, &area.response, |o| &mut o.explorer);
         if let Some(nw) = new_width {
             self.settings.tree_width = nw;
             if !ctx.input(|i| i.pointer.any_down()) {
@@ -245,7 +298,7 @@ impl App {
     }
 
     fn status_pill(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         map: Rect,
         backdrop: Option<&Backdrop>,
@@ -255,15 +308,23 @@ impl App {
             return;
         };
         let p = scan.progress();
-        egui::Area::new(Id::unique("status-pill"))
+        let pos = place(
+            egui::pos2(map.center().x, map.bottom() - EDGE),
+            self.settings.panel_offsets.status,
+            map.shrink2(egui::vec2(100.0, 0.0))
+                .with_min_y(map.top() + 50.0),
+        );
+        let r = egui::Area::new(Id::unique("status-pill"))
             .order(Order::Middle)
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(egui::pos2(map.center().x, map.bottom() - EDGE))
+            .fixed_pos(pos)
+            .sense(Sense::drag())
             .constrain(false)
             .show(ctx, |ui| {
                 let frame = style::glass_frame(ui.visuals()).inner_margin(Margin::symmetric(12, 6));
                 blur::glass(ui, frame, blur::SLOT_STATUS, backdrop, |ui| {
                         ui.horizontal(|ui| {
+                            grip(ui, Align2::LEFT_CENTER);
                             let secs = p.elapsed.as_secs_f32();
                             let state = if !p.finished {
                                 ui.add(egui::Spinner::new().size(12.0));
@@ -317,7 +378,35 @@ impl App {
                             }
                         });
                     });
-            });
+            })
+            .response;
+        self.drag_panel(ctx, &r, |o| &mut o.status);
+    }
+}
+
+/// A panel's place: its default position moved by `offset`, kept inside `bounds` so it can't be
+/// lost off screen.
+fn place(default: Pos2, offset: [f32; 2], bounds: Rect) -> Pos2 {
+    let p = default + Vec2::new(offset[0], offset[1]);
+    egui::pos2(
+        p.x.clamp(bounds.left(), bounds.right().max(bounds.left())),
+        p.y.clamp(bounds.top(), bounds.bottom().max(bounds.top())),
+    )
+}
+
+/// The "drag me" dots. `align` RIGHT_TOP floats them in the panel's corner without taking space.
+fn grip(ui: &mut egui::Ui, align: Align2) {
+    let color = ui.visuals().weak_text_color().gamma_multiply(0.7);
+    if align == Align2::RIGHT_TOP {
+        let r = ui.max_rect();
+        let ir = Rect::from_min_size(
+            egui::pos2(r.right() - 12.0, r.top() - 6.0),
+            egui::vec2(14.0, 14.0),
+        );
+        icons::paint(ui.painter(), ir, Icon::Grip, color);
+    } else {
+        let (ir, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), Sense::hover());
+        icons::paint(ui.painter(), ir, Icon::Grip, color);
     }
 }
 

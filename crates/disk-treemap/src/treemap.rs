@@ -28,9 +28,9 @@ pub struct TreemapView {
     /// Bumped on every relayout, so the blur copy knows when to rebuild.
     layout_gen: u64,
     /// The tiles as plain rectangles for the panels' blurred backgrounds, and what it was built
-    /// from: (layout_gen, dark mode).
+    /// from: (layout_gen, dark mode, tile colours).
     scene: Arc<Scene>,
-    scene_key: Option<(u64, bool)>,
+    scene_key: Option<(u64, bool, style::TileColors)>,
 }
 
 impl TreemapView {
@@ -341,7 +341,7 @@ impl TreemapView {
     }
 
     fn update_scene(&mut self, rect: Rect, v: &egui::Visuals) {
-        let k = (self.layout_gen, v.dark_mode);
+        let k = (self.layout_gen, v.dark_mode, style::tile_colors());
         if self.scene_key == Some(k) {
             return;
         }
