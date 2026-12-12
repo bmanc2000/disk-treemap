@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/dtm-core", "crates/dtm-layout", "crates/disk-treemap", "crates/dtm-preview"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

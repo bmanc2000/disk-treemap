@@ -1,0 +1,17 @@
+[package]
+name = "disk-treemap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dtm-core = { version = "0.1.0", path = "../dtm-core" }
+dtm-layout = { version = "0.1.0", path = "../dtm-layout" }
+eframe = "0.38.0"
+rfd = "0.18.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.156"
+
+[dependencies.windows]
+version = "0.101.0"
+features = ["Win32_Storage_FileSystem"]

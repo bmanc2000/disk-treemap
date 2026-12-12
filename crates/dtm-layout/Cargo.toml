@@ -1,0 +1,11 @@
+[package]
+name = "dtm-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dtm-core = { path = "../dtm-core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

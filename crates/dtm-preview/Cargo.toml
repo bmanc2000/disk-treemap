@@ -1,0 +1,31 @@
+[package]
+name = "dtm-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dtm_preview"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dtm-core = { path = "../dtm-core" }
+dtm-layout = { path = "../dtm-layout" }
+windows-core = "0.101.0"
+
+[dependencies.windows]
+version = "0.101.0"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+]
