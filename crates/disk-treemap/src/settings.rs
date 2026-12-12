@@ -16,6 +16,16 @@ pub struct Settings {
     pub last_path: Option<String>,
     /// "system", "light" or "dark".
     pub theme: String,
+    /// The floating Explorer (folder tree) panel is shown.
+    pub show_tree: bool,
+    /// The floating details panel is shown.
+    pub show_details: bool,
+    /// Width of the Explorer panel, in points.
+    pub tree_width: f32,
+    /// Opacity of the floating panels, 0.5 to 1.0.
+    pub panel_opacity: f32,
+    /// Blur radius behind the floating panels, in points; 0 turns it off.
+    pub panel_blur: f32,
 }
 
 impl Default for Settings {
@@ -26,6 +36,11 @@ impl Default for Settings {
             preview_time_limit_secs: 8,
             last_path: None,
             theme: "system".into(),
+            show_tree: true,
+            show_details: true,
+            tree_width: 320.0,
+            panel_opacity: 0.72,
+            panel_blur: 16.0,
         }
     }
 }
@@ -42,6 +57,8 @@ impl Settings {
             .unwrap_or_default();
         s.threads = s.threads.clamp(1, dtm_core::max_threads());
         s.preview_threads = s.preview_threads.clamp(1, dtm_core::max_threads());
+        s.panel_opacity = s.panel_opacity.clamp(0.5, 1.0);
+        s.panel_blur = s.panel_blur.clamp(0.0, 40.0);
         s
     }
 

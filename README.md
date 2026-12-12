@@ -18,6 +18,11 @@ disk-treemap.exe [PATH] [--threads N]
 ```
 
 - Click a tile to select it, double-click to zoom in, use the breadcrumb or **Up** to go back.
+- The treemap fills the window; the Explorer (folder tree), details panel, command bar and status
+  sit on top of it. **Ctrl+B** shows or hides the Explorer, **Ctrl+I** the details panel, and
+  **Ctrl+\** all panels (also in the **View** menu and on the command bar).
+- The theme (light, dark or follow Windows), the panels' opacity and the blur behind them are in
+  **Settings** (Ctrl+,). Blur needs the GPU renderer; Settings shows which graphics adapter is used.
 - The thread count (1 to 4 × logical cores) and the theme are in **Settings** and are saved.
 - "N unreadable" in the status bar lists the folders that could not be read.
 
