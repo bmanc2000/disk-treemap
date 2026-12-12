@@ -9,7 +9,7 @@ use crate::drives::{Drive, Drives};
 use crate::settings::Settings;
 use crate::treemap::TreemapView;
 use crate::{style, tree, Args};
-use dtm_core::{format, DirNode, ScanHandle, ScanOptions, Scanner};
+use dtm_core::{format, Category, DirNode, ScanHandle, ScanOptions, Scanner};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense,
 };
@@ -92,6 +92,8 @@ enum Cmd {
     ToggleDetails,
     /// Hide every panel, or show them all again if none is shown.
     TogglePanels,
+    /// Put every panel back in its default place.
+    ResetPanels,
     Exit,
 }
 
@@ -125,6 +127,9 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, args: Args) -> Self {
         let mut settings = Settings::load();
         apply_theme(&cc.egui_ctx, &settings.theme);
+        // Dragging on a panel's text moves the panel, rather than selecting the text.
+        cc.egui_ctx
+            .all_styles_mut(|s| s.interaction.selectable_labels = false);
         if let Some(t) = args.threads {
             settings.threads = t.clamp(1, dtm_core::max_threads());
         }
@@ -330,6 +335,10 @@ impl App {
                 self.settings.show_details = !self.settings.show_details;
                 self.settings.save();
             }
+            Cmd::ResetPanels => {
+                self.settings.panel_offsets = Default::default();
+                self.settings.save();
+            }
             Cmd::TogglePanels => {
                 let show = !(self.settings.show_tree || self.settings.show_details);
                 self.settings.show_tree = show;
@@ -459,6 +468,18 @@ impl App {
                 let sc = ui.ctx().format_shortcut(&SC_PANELS);
                 if ui.add(egui::Button::new(all).shortcut_text(sc)).clicked() {
                     cmds.push(Cmd::TogglePanels);
+                }
+                if ui
+                    .add_enabled(
+                        self.settings.panel_offsets != Default::default(),
+                        egui::Button::new("Reset panel positions"),
+                    )
+                    .on_hover_text(
+                        "Panels can be dragged by their background; this puts them back.",
+                    )
+                    .clicked()
+                {
+                    cmds.push(Cmd::ResetPanels);
                 }
                 ui.separator();
                 let label = format!("Unreadable items ({})", format::count(errors));
@@ -725,6 +746,25 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
+                ui.label("Tile colours");
+                for t in style::TileColors::ALL {
+                    ui.horizontal(|ui| {
+                        let on = style::TileColors::from_key(&self.settings.tile_colors) == t;
+                        let r = ui.add_sized(
+                            [150.0, 22.0],
+                            egui::Button::selectable(on, t.label()),
+                        );
+                        for cat in Category::ALL {
+                            let (sw, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), Sense::hover());
+                            ui.painter().rect_filled(sw, 3.0, t.fill(cat));
+                        }
+                        if r.clicked() && !on {
+                            self.settings.tile_colors = t.key().to_string();
+                            self.settings.save();
+                        }
+                    });
+                }
+                ui.add_space(6.0);
                 egui::Grid::new("panel-look").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                     ui.label("Panel opacity");
                     let r = ui
@@ -877,6 +917,7 @@ impl eframe::App for App {
         }
         self.resolve_pending_focus();
         style::set_panel_opacity(self.settings.panel_opacity);
+        style::set_tile_colors(style::TileColors::from_key(&self.settings.tile_colors));
         let title = match &self.root {
             Some(r) => format!("{} — Disk Treemap", r.path().display()),
             None => "Disk Treemap".to_string(),
