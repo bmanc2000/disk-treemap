@@ -122,12 +122,29 @@ pub fn category_text(_v: &Visuals, cat: Category) -> Color32 {
     ink_on(tile_colors().fill(cat))
 }
 
+/// Text colour for a label on `fill`: a dark or a light tint of the fill, whichever contrasts
+/// more. If neither reaches 4.5:1 (WCAG AA for small text), plain black or white instead.
 pub fn ink_on(fill: Color32) -> Color32 {
-    if luminance(fill) > 0.3 {
-        lerp(fill, Color32::from_rgb(10, 12, 16), 0.82)
+    let dark = lerp(fill, Color32::from_rgb(10, 12, 16), 0.82);
+    let light = lerp(fill, Color32::WHITE, 0.9);
+    let (cd, cl) = (contrast(fill, dark), contrast(fill, light));
+    if cd.max(cl) >= 4.5 {
+        if cd >= cl {
+            dark
+        } else {
+            light
+        }
+    } else if contrast(fill, Color32::BLACK) >= contrast(fill, Color32::WHITE) {
+        Color32::BLACK
     } else {
-        lerp(fill, Color32::WHITE, 0.9)
+        Color32::WHITE
     }
+}
+
+/// WCAG contrast ratio between two colours, 1 to 21.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// Relative luminance (WCAG) of an sRGB colour, 0 to 1.
@@ -209,5 +226,21 @@ pub fn chip_fill(v: &Visuals, hovered: bool) -> Color32 {
         Color32::from_white_alpha(14 * a)
     } else {
         Color32::from_black_alpha(10 * a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_reach_aa_contrast_on_every_scheme() {
+        for scheme in TileColors::ALL {
+            for cat in Category::ALL {
+                let fill = scheme.fill(cat);
+                let c = contrast(fill, ink_on(fill));
+                assert!(c >= 4.5, "{scheme:?} {cat:?}: {c:.2}:1");
+            }
+        }
     }
 }

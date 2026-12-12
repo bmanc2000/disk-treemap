@@ -43,14 +43,14 @@ impl App {
             let finished = !self.scanning();
             let totals = self.breakdown.get(focus, finished, ctx);
             if let Some(sel) = self.selection.clone() {
-                let pos = place(
-                    egui::pos2(map.right() - EDGE - DETAILS_W, panels_top),
-                    self.settings.panel_offsets.details,
-                    Rect::from_min_max(
+                let place = Placement {
+                    default: egui::pos2(map.right() - EDGE - DETAILS_W, panels_top),
+                    bounds: Rect::from_min_max(
                         egui::pos2(map.left() - DETAILS_W + 80.0, map.top()),
                         egui::pos2(map.right() - 80.0, map.bottom() - 60.0),
                     ),
-                );
+                };
+                let pos = place.pos(self.settings.panel_offsets.details);
                 let max_h = map.bottom() - EDGE - pos.y - 10.0;
                 let r = egui::Area::new(Id::unique("details-panel"))
                     .order(Order::Middle)
@@ -67,7 +67,7 @@ impl App {
                         });
                     })
                     .response;
-                self.drag_panel(ctx, &r, |o| &mut o.details);
+                self.drag_panel(ctx, &r, place, |o| &mut o.details);
             }
         }
         self.status_pill(ctx, map, backdrop, cmds);
@@ -84,12 +84,13 @@ impl App {
         let can_up = self.focus_parent().is_some();
         let scanning = self.scanning();
         let crumbs_w = (map.width() * 0.45 - 260.0).clamp(120.0, 520.0);
-        let pos = place(
-            egui::pos2(map.center().x, map.top() + EDGE),
-            self.settings.panel_offsets.command_bar,
-            map.shrink2(egui::vec2(100.0, 0.0))
+        let place = Placement {
+            default: egui::pos2(map.center().x, map.top() + EDGE),
+            bounds: map
+                .shrink2(egui::vec2(100.0, 0.0))
                 .with_max_y(map.bottom() - 50.0),
-        );
+        };
+        let pos = place.pos(self.settings.panel_offsets.command_bar);
         let r = egui::Area::new(Id::unique("command-bar"))
             .order(Order::Middle)
             .pivot(Align2::CENTER_TOP)
@@ -158,22 +159,24 @@ impl App {
                 });
             })
             .response;
-        self.drag_panel(ctx, &r, |o| &mut o.command_bar);
+        self.drag_panel(ctx, &r, place, |o| &mut o.command_bar);
     }
 
-    /// Move a panel by the amount its background was dragged, and save once the drag ends.
+    /// Move a panel by the amount its background was dragged, and save once the drag ends. The
+    /// drag starts from where the panel is shown and the result is clamped, so dragging past an
+    /// edge never builds up a hidden overshoot.
     fn drag_panel(
         &mut self,
         ctx: &egui::Context,
         r: &Response,
+        place: Placement,
         which: impl Fn(&mut PanelOffsets) -> &mut [f32; 2],
     ) {
         if r.dragged() {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
-            let d = r.drag_delta();
             let o = which(&mut self.settings.panel_offsets);
-            o[0] += d.x;
-            o[1] += d.y;
+            let moved = place.pos(*o) + r.drag_delta();
+            *o = place.offset_of(moved);
         } else if r.hovered() {
             ctx.set_cursor_icon(CursorIcon::Grab);
         }
@@ -222,14 +225,14 @@ impl App {
         let max_w = (map.width() * 0.45).max(TREE_MIN_W);
         let w = self.settings.tree_width.clamp(TREE_MIN_W, max_w);
         // It keeps reaching down to the bottom edge, so dragging it down makes it shorter.
-        let pos = place(
-            egui::pos2(map.left() + EDGE, top),
-            self.settings.panel_offsets.explorer,
-            Rect::from_min_max(
+        let place = Placement {
+            default: egui::pos2(map.left() + EDGE, top),
+            bounds: Rect::from_min_max(
                 egui::pos2(map.left() - w + 80.0, map.top()),
                 egui::pos2(map.right() - 80.0, map.bottom() - EDGE - 160.0),
             ),
-        );
+        };
+        let pos = place.pos(self.settings.panel_offsets.explorer);
         let rect = Rect::from_min_max(pos, egui::pos2(pos.x + w, map.bottom() - EDGE));
         if rect.height() < 120.0 {
             return;
@@ -288,7 +291,7 @@ impl App {
                     new_width = Some(w);
                 }
             });
-        self.drag_panel(ctx, &area.response, |o| &mut o.explorer);
+        self.drag_panel(ctx, &area.response, place, |o| &mut o.explorer);
         if let Some(nw) = new_width {
             self.settings.tree_width = nw;
             if !ctx.input(|i| i.pointer.any_down()) {
@@ -308,12 +311,13 @@ impl App {
             return;
         };
         let p = scan.progress();
-        let pos = place(
-            egui::pos2(map.center().x, map.bottom() - EDGE),
-            self.settings.panel_offsets.status,
-            map.shrink2(egui::vec2(100.0, 0.0))
+        let place = Placement {
+            default: egui::pos2(map.center().x, map.bottom() - EDGE),
+            bounds: map
+                .shrink2(egui::vec2(100.0, 0.0))
                 .with_min_y(map.top() + 50.0),
-        );
+        };
+        let pos = place.pos(self.settings.panel_offsets.status);
         let r = egui::Area::new(Id::unique("status-pill"))
             .order(Order::Middle)
             .pivot(Align2::CENTER_BOTTOM)
@@ -380,18 +384,37 @@ impl App {
                     });
             })
             .response;
-        self.drag_panel(ctx, &r, |o| &mut o.status);
+        self.drag_panel(ctx, &r, place, |o| &mut o.status);
     }
 }
 
-/// A panel's place: its default position moved by `offset`, kept inside `bounds` so it can't be
-/// lost off screen.
-fn place(default: Pos2, offset: [f32; 2], bounds: Rect) -> Pos2 {
-    let p = default + Vec2::new(offset[0], offset[1]);
-    egui::pos2(
-        p.x.clamp(bounds.left(), bounds.right().max(bounds.left())),
-        p.y.clamp(bounds.top(), bounds.bottom().max(bounds.top())),
-    )
+/// Where a panel may go: its default position, and the area its anchor is kept inside so it
+/// can't be lost.
+#[derive(Clone, Copy)]
+struct Placement {
+    default: Pos2,
+    bounds: Rect,
+}
+
+impl Placement {
+    /// The panel's position for a saved offset from the default, clamped to the bounds.
+    fn pos(&self, offset: [f32; 2]) -> Pos2 {
+        self.clamp(self.default + Vec2::new(offset[0], offset[1]))
+    }
+
+    /// The offset that puts the panel at `p`, clamped to the bounds.
+    fn offset_of(&self, p: Pos2) -> [f32; 2] {
+        let d = self.clamp(p) - self.default;
+        [d.x, d.y]
+    }
+
+    fn clamp(&self, p: Pos2) -> Pos2 {
+        let b = self.bounds;
+        egui::pos2(
+            p.x.clamp(b.left(), b.right().max(b.left())),
+            p.y.clamp(b.top(), b.bottom().max(b.top())),
+        )
+    }
 }
 
 /// The "drag me" dots. `align` RIGHT_TOP floats them in the panel's corner without taking space.

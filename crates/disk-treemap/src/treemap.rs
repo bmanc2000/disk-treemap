@@ -200,7 +200,9 @@ impl TreemapView {
                 }
                 TileKind::Small { count, category } => {
                     let ink = match category {
-                        Some(c) => style::category_text(&v, *c),
+                        // Pick the ink against the colour actually painted, which is
+                        // blended toward the background.
+                        Some(_) => style::ink_on(tile_fill(&v, t)),
                         None => v.weak_text_color(),
                     };
                     painter.rect_filled(pr, corner(pr, 3.0), tile_fill(&v, t));
