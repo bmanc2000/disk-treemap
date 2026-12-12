@@ -1,0 +1,498 @@
+//! Floating panels over the treemap: the command bar, the Explorer (folder tree), the details
+//! panel and the status pill. Each can be hidden; see `Cmd::ToggleTree` and friends.
+
+use super::{
+    drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_TREE, SC_UP,
+};
+use crate::blur::{self, Backdrop};
+use crate::icons::{self, Icon};
+use crate::{style, tree};
+use dtm_core::{format, Category, DirNode, DirState};
+use eframe::egui::{
+    self, Align, Align2, Color32, CursorIcon, Id, Layout, Margin, Order, Rect, RichText, Sense,
+};
+use std::sync::Arc;
+
+/// Space between the panels and the edge of the treemap.
+const EDGE: f32 = 12.0;
+/// Height of the command bar, including its frame.
+const BAR_H: f32 = 46.0;
+const DETAILS_W: f32 = 290.0;
+const TREE_MIN_W: f32 = 220.0;
+
+impl App {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn overlays(
+        &mut self,
+        ctx: &egui::Context,
+        map: Rect,
+        root: &Arc<DirNode>,
+        focus: &Arc<DirNode>,
+        backdrop: Option<&Backdrop>,
+        actions: &mut Vec<Action>,
+        cmds: &mut Vec<Cmd>,
+    ) {
+        let panels_top = map.top() + EDGE + BAR_H + 10.0;
+        self.command_bar(ctx, map, backdrop, actions, cmds);
+        if self.settings.show_tree {
+            self.explorer_panel(ctx, map, panels_top, root, backdrop, actions);
+        }
+        if self.settings.show_details {
+            let finished = !self.scanning();
+            let totals = self.breakdown.get(focus, finished, ctx);
+            if let Some(sel) = self.selection.clone() {
+                let max_h = map.bottom() - EDGE - panels_top - 56.0;
+                egui::Area::new(Id::unique("details-panel"))
+                    .order(Order::Middle)
+                    .fixed_pos(egui::pos2(map.right() - EDGE - DETAILS_W, panels_top))
+                    .constrain(false)
+                    .show(ctx, |ui| {
+                        let frame = style::glass_frame(ui.visuals()).inner_margin(14.0);
+                        blur::glass(ui, frame, blur::SLOT_DETAILS, backdrop, |ui| {
+                            ui.set_width(DETAILS_W - 30.0);
+                            ui.set_max_height(max_h.max(120.0));
+                            details(ui, &sel, focus, totals.as_deref(), actions);
+                        });
+                    });
+            }
+        }
+        self.status_pill(ctx, map, backdrop, cmds);
+    }
+
+    fn command_bar(
+        &mut self,
+        ctx: &egui::Context,
+        map: Rect,
+        backdrop: Option<&Backdrop>,
+        actions: &mut Vec<Action>,
+        cmds: &mut Vec<Cmd>,
+    ) {
+        let can_up = self.focus_parent().is_some();
+        let scanning = self.scanning();
+        let crumbs_w = (map.width() * 0.45 - 260.0).clamp(120.0, 520.0);
+        egui::Area::new(Id::unique("command-bar"))
+            .order(Order::Middle)
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(egui::pos2(map.center().x, map.top() + EDGE))
+            .constrain(false)
+            .show(ctx, |ui| {
+                let frame = style::glass_frame(ui.visuals())
+                    .corner_radius(14.0)
+                    .inner_margin(Margin::symmetric(6, 6));
+                blur::glass(ui, frame, blur::SLOT_COMMAND_BAR, backdrop, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().button_padding = egui::vec2(8.0, 6.0);
+                        self.drive_picker(ui, cmds);
+                        ui.separator();
+                        let r = icons::button(ui, Icon::Up, false, can_up).on_hover_text(format!(
+                            "Up one level ({} or Backspace)",
+                            ctx.format_shortcut(&SC_UP)
+                        ));
+                        if r.clicked() {
+                            cmds.push(Cmd::Up);
+                        }
+                        self.breadcrumb(ui, crumbs_w, actions);
+                        ui.separator();
+                        let r = icons::button(ui, Icon::Open, false, true).on_hover_text(format!(
+                            "Open folder… ({})",
+                            ctx.format_shortcut(&SC_OPEN)
+                        ));
+                        if r.clicked() {
+                            cmds.push(Cmd::OpenFolder);
+                        }
+                        if scanning {
+                            let r = icons::button(ui, Icon::Stop, false, true)
+                                .on_hover_text("Stop the scan; what's been read so far stays");
+                            if r.clicked() {
+                                cmds.push(Cmd::Cancel);
+                            }
+                        } else if icons::button(ui, Icon::Rescan, false, true)
+                            .on_hover_text("Scan again (F5)")
+                            .clicked()
+                        {
+                            cmds.push(Cmd::Rescan);
+                        }
+                        ui.separator();
+                        let r = icons::button(ui, Icon::Tree, self.settings.show_tree, true)
+                            .on_hover_text(format!(
+                                "Explorer panel ({})\nHide or show all panels: {}",
+                                ctx.format_shortcut(&SC_TREE),
+                                ctx.format_shortcut(&SC_PANELS)
+                            ));
+                        if r.clicked() {
+                            cmds.push(Cmd::ToggleTree);
+                        }
+                        let r = icons::button(ui, Icon::Details, self.settings.show_details, true)
+                            .on_hover_text(format!(
+                                "Details panel ({})\nHide or show all panels: {}",
+                                ctx.format_shortcut(&SC_DETAILS),
+                                ctx.format_shortcut(&SC_PANELS)
+                            ));
+                        if r.clicked() {
+                            cmds.push(Cmd::ToggleDetails);
+                        }
+                    });
+                });
+            });
+    }
+
+    fn drive_picker(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Cmd>) {
+        let current = self
+            .root
+            .as_ref()
+            .and_then(|r| {
+                r.path()
+                    .components()
+                    .next()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "Drive".into());
+        egui::ComboBox::from_id_salt("drive")
+            .selected_text(RichText::new(current).strong())
+            .width(56.0)
+            .height(480.0)
+            .show_ui(ui, |ui| {
+                ui.set_min_width(330.0);
+                for d in self.drives.get().to_vec() {
+                    if drive_row(ui, &d, 330.0).clicked() {
+                        cmds.push(Cmd::Scan(d.root.clone()));
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Scan a drive");
+    }
+
+    fn explorer_panel(
+        &mut self,
+        ctx: &egui::Context,
+        map: Rect,
+        top: f32,
+        root: &Arc<DirNode>,
+        backdrop: Option<&Backdrop>,
+        actions: &mut Vec<Action>,
+    ) {
+        let max_w = (map.width() * 0.45).max(TREE_MIN_W);
+        let w = self.settings.tree_width.clamp(TREE_MIN_W, max_w);
+        let rect = Rect::from_min_max(
+            egui::pos2(map.left() + EDGE, top),
+            egui::pos2(map.left() + EDGE + w, map.bottom() - EDGE),
+        );
+        if rect.height() < 120.0 {
+            return;
+        }
+        let margin = Margin {
+            left: 6,
+            right: 6,
+            top: 10,
+            bottom: 6,
+        };
+        // Frame margins plus its 1-point stroke on each side.
+        let inner = rect.size() - margin.sum() - egui::vec2(2.0, 2.0);
+        let reveal = std::mem::take(&mut self.reveal_in_tree);
+        let mut new_width = None;
+        egui::Area::new(Id::unique("explorer-panel"))
+            .order(Order::Middle)
+            .fixed_pos(rect.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let frame = style::glass_frame(ui.visuals()).inner_margin(margin);
+                blur::glass(ui, frame, blur::SLOT_EXPLORER, backdrop, |ui| {
+                    ui.set_min_size(inner);
+                    ui.set_max_size(inner);
+                    ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Explorer").strong());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(6.0);
+                            ui.weak(format::bytes(root.size()));
+                        });
+                    });
+                    ui.add_space(4.0);
+                    tree::show(
+                        ui,
+                        root,
+                        &self.expanded,
+                        self.selection.as_ref(),
+                        reveal,
+                        actions,
+                    );
+                });
+                // Drag the right edge to resize.
+                let handle = Rect::from_min_max(
+                    egui::pos2(rect.right() - 5.0, rect.top() + 14.0),
+                    egui::pos2(rect.right(), rect.bottom() - 14.0),
+                );
+                let r = ui.interact(handle, Id::unique("explorer-resize"), Sense::drag());
+                if r.hovered() || r.dragged() {
+                    ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+                }
+                if r.dragged() {
+                    new_width = Some((w + r.drag_delta().x).clamp(TREE_MIN_W, max_w));
+                }
+                if r.drag_stopped() {
+                    new_width = Some(w);
+                }
+            });
+        if let Some(nw) = new_width {
+            self.settings.tree_width = nw;
+            if !ctx.input(|i| i.pointer.any_down()) {
+                self.settings.save();
+            }
+        }
+    }
+
+    fn status_pill(
+        &self,
+        ctx: &egui::Context,
+        map: Rect,
+        backdrop: Option<&Backdrop>,
+        cmds: &mut Vec<Cmd>,
+    ) {
+        let (Some(scan), Some(root)) = (&self.scan, &self.root) else {
+            return;
+        };
+        let p = scan.progress();
+        egui::Area::new(Id::unique("status-pill"))
+            .order(Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(map.center().x, map.bottom() - EDGE))
+            .constrain(false)
+            .show(ctx, |ui| {
+                let frame = style::glass_frame(ui.visuals()).inner_margin(Margin::symmetric(12, 6));
+                blur::glass(ui, frame, blur::SLOT_STATUS, backdrop, |ui| {
+                        ui.horizontal(|ui| {
+                            let secs = p.elapsed.as_secs_f32();
+                            let state = if !p.finished {
+                                ui.add(egui::Spinner::new().size(12.0));
+                                format!("Scanning… {secs:.1} s · {} threads", p.threads)
+                            } else {
+                                let (dot, text) = if p.cancelled {
+                                    (Color32::from_rgb(0xF5, 0xB0, 0x40), format!("Stopped after {secs:.1} s"))
+                                } else {
+                                    (
+                                        Color32::from_rgb(0x4A, 0xDE, 0x80),
+                                        format!("Scanned in {secs:.1} s · {} threads", p.threads),
+                                    )
+                                };
+                                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+                                ui.painter().circle_filled(r.center(), 4.0, dot);
+                                text
+                            };
+                            ui.label(state);
+                            ui.separator();
+                            ui.label(format!(
+                                "{} files · {} folders · {}",
+                                format::count(root.file_count()),
+                                format::count(root.dir_count()),
+                                format::bytes(root.size())
+                            ));
+                            if p.errors > 0 {
+                                ui.separator();
+                                let warn = ui.visuals().warn_fg_color;
+                                let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), Sense::hover());
+                                icons::paint(ui.painter(), ir, Icon::Warn, warn);
+                                let r = ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(format!("{} unreadable", format::count(p.errors)))
+                                                .color(warn),
+                                        )
+                                        .fill(warn.gamma_multiply(0.14))
+                                        .corner_radius(8.0),
+                                    )
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .on_hover_text(
+                                        "Some folders couldn't be read, so their size isn't counted.\nClick to see which ones.",
+                                    );
+                                if r.clicked() {
+                                    cmds.push(Cmd::ShowErrors);
+                                }
+                            }
+                            if let Some(e) = &self.error {
+                                ui.separator();
+                                ui.colored_label(ui.visuals().error_fg_color, e);
+                            }
+                        });
+                    });
+            });
+    }
+}
+
+/// Contents of the details panel: what is selected, how big it is, actions, and the mix of file
+/// types in the focused folder.
+fn details(
+    ui: &mut egui::Ui,
+    sel: &Selection,
+    focus: &Arc<DirNode>,
+    totals: Option<&[(Category, u64)]>,
+    actions: &mut Vec<Action>,
+) {
+    let v = ui.visuals().clone();
+    let path = sel.path();
+    let (name, size, parent, kind, color, ink, icon) = match &sel.file {
+        Some((name, size)) => {
+            let cat = Category::from_name(name);
+            (
+                name.to_string(),
+                *size,
+                Some(sel.dir.clone()),
+                cat.label(),
+                style::category_fill(&v, cat),
+                style::category_text(&v, cat),
+                Icon::File,
+            )
+        }
+        None => (
+            sel.dir.name.to_string(),
+            sel.dir.size(),
+            sel.dir.parent(),
+            if sel.dir.state() == DirState::Error {
+                "Folder · couldn't be read"
+            } else {
+                "Folder"
+            },
+            style::FOLDER,
+            style::FOLDER_INK,
+            Icon::Folder,
+        ),
+    };
+
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), Sense::hover());
+        ui.painter().rect_filled(r, 9.0, color);
+        icons::paint(ui.painter(), r.shrink(9.0), icon, ink);
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(RichText::new(&name).strong().size(15.0)).truncate())
+                .on_hover_text(path.display().to_string());
+            let kind_line = match &parent {
+                Some(p) => format!("{kind} · in {}", short_name(p)),
+                None => kind.to_string(),
+            };
+            ui.add(egui::Label::new(RichText::new(kind_line).weak()).truncate());
+        });
+    });
+    ui.add_space(10.0);
+    ui.label(RichText::new(format::bytes(size)).size(28.0).strong());
+
+    if let Some(p) = &parent {
+        ui.add_space(4.0);
+        let frac = if p.size() > 0 {
+            (size as f64 / p.size() as f64).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let (bar, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), Sense::hover());
+        ui.painter()
+            .rect_filled(bar, 3.0, style::chip_fill(&v, true));
+        ui.painter().rect_filled(
+            Rect::from_min_size(bar.min, egui::vec2(bar.width() * frac, bar.height())),
+            3.0,
+            style::accent(&v),
+        );
+        ui.horizontal(|ui| {
+            ui.weak(format!(
+                "{} of {}",
+                format::percent(size, p.size()),
+                short_name(p)
+            ));
+            if !Arc::ptr_eq(p, focus) && !Arc::ptr_eq(&sel.dir, focus) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.weak(format!(
+                        "{} of {}",
+                        format::percent(size, focus.size()),
+                        short_name(focus)
+                    ));
+                });
+            }
+        });
+    }
+    if sel.file.is_none() {
+        ui.weak(format!(
+            "{} files · {} folders",
+            format::count(sel.dir.file_count()),
+            format::count(sel.dir.dir_count())
+        ));
+    }
+
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        let gap = 6.0;
+        ui.spacing_mut().item_spacing.x = gap;
+        let bw = (ui.available_width() - 2.0 * gap) / 3.0;
+        if icons::tile_button(ui, Icon::Explorer, "Explorer", bw, true)
+            .on_hover_text("Show in File Explorer")
+            .clicked()
+        {
+            actions.push(Action::OpenInExplorer(path.clone()));
+        }
+        if icons::tile_button(ui, Icon::Copy, "Copy path", bw, true)
+            .on_hover_text(path.display().to_string())
+            .clicked()
+        {
+            actions.push(Action::CopyPath(path.clone()));
+        }
+        // Zoom into the selected folder, or into the folder holding the selected file.
+        let can_zoom = !Arc::ptr_eq(&sel.dir, focus);
+        if icons::tile_button(ui, Icon::ZoomIn, "Zoom in", bw, can_zoom)
+            .on_hover_text("Show this folder in the treemap")
+            .clicked()
+        {
+            actions.push(Action::Focus(sel.dir.clone()));
+        }
+    });
+
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new(format!("BY TYPE IN {}", short_name(focus).to_uppercase()))
+            .small()
+            .weak(),
+    );
+    ui.add_space(6.0);
+    let Some(totals) = totals else {
+        ui.weak("Counting…");
+        return;
+    };
+    let total: u64 = totals.iter().map(|(_, b)| b).sum();
+    if total == 0 {
+        ui.weak("No files yet");
+        return;
+    }
+    // A stacked bar, then the largest types.
+    let (bar, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), Sense::hover());
+    let mut x = bar.left();
+    for (cat, b) in totals {
+        let w = bar.width() * (*b as f32 / total as f32);
+        ui.painter().rect_filled(
+            Rect::from_min_size(egui::pos2(x, bar.top()), egui::vec2(w, bar.height())),
+            0.0,
+            style::category_fill(&v, *cat),
+        );
+        x += w;
+    }
+    ui.add_space(6.0);
+    for (cat, b) in totals.iter().take(6) {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+            ui.painter()
+                .rect_filled(r, 3.0, style::category_fill(&v, *cat));
+            ui.label(cat.label());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(format::percent(*b, total));
+                ui.label(format::bytes(*b));
+            });
+        });
+    }
+}
+
+/// A folder's name for labels: "C:" rather than "C:\", and the last part of a scanned path.
+fn short_name(d: &DirNode) -> String {
+    let n = d.name.trim_end_matches('\\');
+    match n.rsplit_once('\\') {
+        Some((_, last)) if !last.is_empty() => last.to_string(),
+        _ => n.to_string(),
+    }
+}

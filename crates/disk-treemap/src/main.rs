@@ -4,7 +4,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod blur;
+mod breakdown;
 mod drives;
+mod icons;
 mod settings;
 mod style;
 mod tree;

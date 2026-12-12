@@ -1,10 +1,15 @@
-//! Application state, menu bar, toolbar, details, status bar and dialogs.
+//! Application state, menu bar, commands and dialogs. The floating panels over the treemap are
+//! in `overlay`.
 
+mod overlay;
+
+use crate::blur::GpuBlur;
+use crate::breakdown::Breakdown;
 use crate::drives::{Drive, Drives};
 use crate::settings::Settings;
 use crate::treemap::TreemapView;
 use crate::{style, tree, Args};
-use dtm_core::{format, Category, DirNode, ScanHandle, ScanOptions, Scanner};
+use dtm_core::{format, DirNode, ScanHandle, ScanOptions, Scanner};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense,
 };
@@ -17,6 +22,9 @@ const SC_OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key:
 const SC_RESCAN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 const SC_UP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp);
 const SC_SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+const SC_TREE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
+const SC_DETAILS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+const SC_PANELS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
 
 /// Identity of a directory node, stable for the lifetime of a scan.
 pub fn key(n: &Arc<DirNode>) -> usize {
@@ -78,6 +86,12 @@ enum Cmd {
     Top,
     ShowErrors,
     ShowSettings,
+    /// Show or hide the Explorer panel.
+    ToggleTree,
+    /// Show or hide the details panel.
+    ToggleDetails,
+    /// Hide every panel, or show them all again if none is shown.
+    TogglePanels,
     Exit,
 }
 
@@ -89,6 +103,9 @@ pub struct App {
     selection: Option<Selection>,
     expanded: HashSet<usize>,
     treemap: TreemapView,
+    breakdown: Breakdown,
+    /// The graphics adapter, when the wgpu renderer (and so the blur) is available.
+    renderer: Option<String>,
     reveal_in_tree: bool,
     threads_dirty: bool,
     /// After a rescan, re-focus this folder once the scan has found it.
@@ -119,6 +136,8 @@ impl App {
             selection: None,
             expanded: HashSet::new(),
             treemap: TreemapView::default(),
+            breakdown: Breakdown::default(),
+            renderer: GpuBlur::install(cc),
             reveal_in_tree: false,
             threads_dirty: false,
             pending_focus: None,
@@ -162,6 +181,7 @@ impl App {
                 self.error_list.clear();
                 self.error_list_count = None;
                 self.treemap.invalidate();
+                self.breakdown.invalidate();
                 self.pending_focus = old_focus.filter(|p| p.starts_with(&path) && p != &path);
                 self.settings.last_path = Some(path.display().to_string());
                 self.settings.save();
@@ -302,6 +322,20 @@ impl App {
             }
             Cmd::ShowErrors => self.show_errors = true,
             Cmd::ShowSettings => self.show_settings = true,
+            Cmd::ToggleTree => {
+                self.settings.show_tree = !self.settings.show_tree;
+                self.settings.save();
+            }
+            Cmd::ToggleDetails => {
+                self.settings.show_details = !self.settings.show_details;
+                self.settings.save();
+            }
+            Cmd::TogglePanels => {
+                let show = !(self.settings.show_tree || self.settings.show_details);
+                self.settings.show_tree = show;
+                self.settings.show_details = show;
+                self.settings.save();
+            }
             Cmd::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
     }
@@ -323,6 +357,15 @@ impl App {
             if i.consume_shortcut(&SC_SETTINGS) {
                 cmds.push(Cmd::ShowSettings);
             }
+            if i.consume_shortcut(&SC_TREE) {
+                cmds.push(Cmd::ToggleTree);
+            }
+            if i.consume_shortcut(&SC_DETAILS) {
+                cmds.push(Cmd::ToggleDetails);
+            }
+            if i.consume_shortcut(&SC_PANELS) {
+                cmds.push(Cmd::TogglePanels);
+            }
         });
     }
 
@@ -331,6 +374,7 @@ impl App {
         let scanning = self.scanning();
         let can_go_up = self.focus_parent().is_some();
         let errors = self.error_count();
+        let (show_tree, show_details) = (self.settings.show_tree, self.settings.show_details);
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
                 let sc = ui.ctx().format_shortcut(&SC_OPEN);
@@ -389,6 +433,34 @@ impl App {
                     cmds.push(Cmd::Top);
                 }
                 ui.separator();
+                let panels = [
+                    ("Explorer panel", show_tree, &SC_TREE, Cmd::ToggleTree),
+                    (
+                        "Details panel",
+                        show_details,
+                        &SC_DETAILS,
+                        Cmd::ToggleDetails,
+                    ),
+                ];
+                for (label, on, sc, cmd) in panels {
+                    let sc = ui.ctx().format_shortcut(sc);
+                    if ui
+                        .add(egui::Button::new(label).selected(on).shortcut_text(sc))
+                        .clicked()
+                    {
+                        cmds.push(cmd);
+                    }
+                }
+                let all = if show_tree || show_details {
+                    "Hide all panels"
+                } else {
+                    "Show all panels"
+                };
+                let sc = ui.ctx().format_shortcut(&SC_PANELS);
+                if ui.add(egui::Button::new(all).shortcut_text(sc)).clicked() {
+                    cmds.push(Cmd::TogglePanels);
+                }
+                ui.separator();
                 let label = format!("Unreadable items ({})", format::count(errors));
                 if ui
                     .add_enabled(errors > 0, egui::Button::new(label))
@@ -424,86 +496,11 @@ impl App {
         });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, cmds: &mut Vec<Cmd>) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
-            // Drive picker.
-            let current = self
-                .root
-                .as_ref()
-                .and_then(|r| {
-                    r.path()
-                        .components()
-                        .next()
-                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                })
-                .unwrap_or_else(|| "Drive".into());
-            egui::ComboBox::from_id_salt("drive")
-                .selected_text(current)
-                .width(70.0)
-                .height(480.0)
-                .show_ui(ui, |ui| {
-                    ui.set_min_width(330.0);
-                    for d in self.drives.get().to_vec() {
-                        if drive_row(ui, &d, 330.0).clicked() {
-                            cmds.push(Cmd::Scan(d.root.clone()));
-                            ui.close();
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("Scan a drive");
-            if ui
-                .button("Open folder…")
-                .on_hover_text("Choose a folder to scan (Ctrl+O)")
-                .clicked()
-            {
-                cmds.push(Cmd::OpenFolder);
-            }
-            if ui
-                .add_enabled(self.root.is_some(), egui::Button::new("Rescan"))
-                .on_hover_text("Scan again (F5)")
-                .clicked()
-            {
-                cmds.push(Cmd::Rescan);
-            }
-            let can_up = self.focus_parent().is_some();
-            if ui
-                .add_enabled(can_up, egui::Button::new("Up"))
-                .on_hover_text("Up one level (Alt+Up or Backspace)")
-                .clicked()
-            {
-                cmds.push(Cmd::Up);
-            }
-            ui.separator();
-
-            // Right side first so the breadcrumb gets the remaining width.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.threads_control(ui);
-                ui.label("Threads");
-                if self.scanning() {
-                    ui.separator();
-                    if ui
-                        .button("Stop")
-                        .on_hover_text("Stop the scan; what's been read so far stays")
-                        .clicked()
-                    {
-                        cmds.push(Cmd::Cancel);
-                    }
-                    ui.spinner();
-                }
-                ui.separator();
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    self.breadcrumb(ui, actions)
-                });
-            });
-        });
-    }
-
-    fn breadcrumb(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    fn breadcrumb(&self, ui: &mut egui::Ui, max_width: f32, actions: &mut Vec<Action>) {
         let Some(focus) = &self.focus else { return };
         egui::ScrollArea::horizontal()
             .id_salt("crumbs")
+            .max_width(max_width)
             .stick_to_right(true)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -552,93 +549,6 @@ impl App {
         }
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui, hover: Option<&str>, cmds: &mut Vec<Cmd>) {
-        ui.horizontal(|ui| {
-            let left = hover
-                .map(str::to_owned)
-                .or_else(|| self.selection.as_ref().map(|s| s.path().display().to_string()))
-                .unwrap_or_else(|| "Ready".into());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if let (Some(scan), Some(root)) = (&self.scan, &self.root) {
-                    let p = scan.progress();
-                    let counts = format!(
-                        "{} files · {} folders · {}",
-                        format::count(root.file_count()),
-                        format::count(root.dir_count()),
-                        format::bytes(root.size())
-                    );
-                    let state = if !p.finished {
-                        format!("Scanning… {:.1} s, {} threads", p.elapsed.as_secs_f32(), p.threads)
-                    } else if p.cancelled {
-                        format!("Stopped after {:.1} s", p.elapsed.as_secs_f32())
-                    } else {
-                        format!("Scanned in {:.1} s with {} threads", p.elapsed.as_secs_f32(), p.threads)
-                    };
-                    if p.errors > 0 {
-                        let text = RichText::new(format!("⚠ {} unreadable", format::count(p.errors)))
-                            .color(ui.visuals().warn_fg_color)
-                            .underline();
-                        let r = ui
-                            .add(egui::Button::new(text).frame(false))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Some folders couldn't be read, so their size isn't counted.\nClick to see which ones.");
-                        if r.clicked() {
-                            cmds.push(Cmd::ShowErrors);
-                        }
-                        ui.separator();
-                    }
-                    ui.label(counts);
-                    ui.separator();
-                    ui.weak(state);
-                    ui.separator();
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(left).truncate());
-                });
-            });
-        });
-    }
-
-    fn details(&self, ui: &mut egui::Ui) {
-        let Some(sel) = &self.selection else { return };
-        let (name, size, parent_size, files, folders, kind) = match &sel.file {
-            Some((name, size)) => (
-                name.to_string(),
-                *size,
-                sel.dir.size(),
-                None,
-                None,
-                Category::from_name(name).label().to_string(),
-            ),
-            None => (
-                sel.dir.name.to_string(),
-                sel.dir.size(),
-                sel.dir.parent().map(|p| p.size()).unwrap_or(sel.dir.size()),
-                Some(sel.dir.file_count()),
-                Some(sel.dir.dir_count()),
-                match sel.dir.state() {
-                    dtm_core::DirState::Error => "Folder · couldn't be read".to_string(),
-                    _ => "Folder".to_string(),
-                },
-            ),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(name).strong().size(16.0));
-            ui.weak(kind);
-        });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            card(ui, "Size", &format::bytes(size));
-            card(ui, "Of parent", &format::percent(size, parent_size));
-            if let Some(f) = files {
-                card(ui, "Files", &format::count(f));
-            }
-            if let Some(d) = folders {
-                card(ui, "Folders", &format::count(d));
-            }
-        });
-    }
-
     fn errors_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         if !self.show_errors {
             return;
@@ -670,6 +580,7 @@ impl App {
         let list = &self.error_list;
         let filter = &mut self.error_filter;
         egui::Window::new("Unreadable items")
+            .order(egui::Order::Foreground)
             .open(&mut open)
             .default_size([780.0, 460.0])
             .collapsible(false)
@@ -775,6 +686,7 @@ impl App {
         }
         let mut open = true;
         egui::Window::new("Settings")
+            .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -812,6 +724,41 @@ impl App {
                         self.settings.save();
                     }
                 });
+                ui.add_space(6.0);
+                egui::Grid::new("panel-look").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                    ui.label("Panel opacity");
+                    let r = ui
+                        .add(
+                            egui::Slider::new(&mut self.settings.panel_opacity, 0.5..=1.0)
+                                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                                .custom_parser(|s| {
+                                    s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
+                                }),
+                        )
+                        .on_hover_text("How solid the floating panels are. Lower lets more of the treemap show through.");
+                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                        self.settings.save();
+                    }
+                    ui.end_row();
+                    ui.label("Background blur");
+                    let r = ui
+                        .add_enabled(
+                            self.renderer.is_some(),
+                            egui::Slider::new(&mut self.settings.panel_blur, 0.0..=40.0)
+                                .suffix(" pt")
+                                .fixed_decimals(0),
+                        )
+                        .on_hover_text("How much the treemap behind the panels is blurred. 0 turns it off.")
+                        .on_disabled_hover_text("Blur needs the GPU renderer, which isn't available.");
+                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                        self.settings.save();
+                    }
+                    ui.end_row();
+                });
+                match &self.renderer {
+                    Some(name) => ui.weak(format!("Drawing with {name}.")),
+                    None => ui.weak("Drawing without the GPU renderer, so blur is off."),
+                };
                 ui.add_space(10.0);
                 ui.weak("Settings are saved in %APPDATA%\\DiskTreemap\\settings.json.");
             });
@@ -915,20 +862,6 @@ fn drive_row(ui: &mut egui::Ui, d: &Drive, width: f32) -> egui::Response {
         .on_hover_text(format!("Scan {}", d.root.display()))
 }
 
-fn card(ui: &mut egui::Ui, label: &str, value: &str) {
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-        .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(12, 6))
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.label(RichText::new(label).small().weak());
-                ui.label(RichText::new(value).size(15.0));
-            });
-        });
-}
-
 fn open_in_explorer(p: &Path) {
     use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new("explorer.exe")
@@ -943,6 +876,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         self.resolve_pending_focus();
+        style::set_panel_opacity(self.settings.panel_opacity);
         let title = match &self.root {
             Some(r) => format!("{} — Disk Treemap", r.path().display()),
             None => "Disk Treemap".to_string(),
@@ -957,45 +891,36 @@ impl eframe::App for App {
         self.shortcuts(&ctx, &mut cmds);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &mut cmds));
-        if self.root.is_some() {
-            egui::Panel::top("toolbar").show(ui, |ui| {
-                ui.add_space(3.0);
-                self.toolbar(ui, &mut actions, &mut cmds);
-                ui.add_space(3.0);
-            });
-        }
-        let hover = self.treemap.hover_text().map(str::to_owned);
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.add_space(1.0);
-            self.status_bar(ui, hover.as_deref(), &mut cmds);
-        });
 
         match (self.root.clone(), self.focus.clone()) {
             (Some(root), Some(focus)) => {
-                egui::Panel::left("tree")
-                    .resizable(true)
-                    .default_size(340.0)
+                // The treemap fills the window; everything else floats over it.
+                let finished = !self.scanning();
+                let blur =
+                    Some(self.settings.panel_blur).filter(|r| *r > 0.0 && self.renderer.is_some());
+                let map = egui::CentralPanel::no_frame()
                     .show(ui, |ui| {
-                        let reveal = std::mem::take(&mut self.reveal_in_tree);
-                        tree::show(
+                        self.treemap.show(
                             ui,
-                            &root,
-                            &self.expanded,
+                            &focus,
+                            finished,
                             self.selection.as_ref(),
-                            reveal,
+                            blur,
                             &mut actions,
                         );
-                    });
-                egui::CentralPanel::default().show(ui, |ui| {
-                    if let Some(e) = &self.error {
-                        ui.colored_label(ui.visuals().error_fg_color, e);
-                    }
-                    self.details(ui);
-                    ui.add_space(6.0);
-                    let finished = !self.scanning();
-                    self.treemap
-                        .show(ui, &focus, finished, self.selection.as_ref(), &mut actions);
-                });
+                    })
+                    .response
+                    .rect;
+                let backdrop = blur.map(|r| self.treemap.backdrop(&ctx, r));
+                self.overlays(
+                    &ctx,
+                    map,
+                    &root,
+                    &focus,
+                    backdrop.as_ref(),
+                    &mut actions,
+                    &mut cmds,
+                );
             }
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| self.empty_state(ui, &mut cmds));

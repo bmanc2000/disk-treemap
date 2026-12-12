@@ -196,10 +196,14 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, selected: bool, actions: &mut Vec<Action
                     visuals.weak_text_color(),
                 );
             }
-            painter.rect_filled(icon, 2.0, egui::Color32::from_rgb(0xEF, 0x9F, 0x27));
+            painter.rect_filled(icon, 2.0, style::FOLDER);
         }
         Kind::File { name, .. } => {
-            painter.rect_filled(icon, 2.0, style::category_fill(Category::from_name(name)));
+            painter.rect_filled(
+                icon,
+                2.0,
+                style::category_fill(&visuals, Category::from_name(name)),
+            );
         }
         Kind::More { .. } => {}
     }
