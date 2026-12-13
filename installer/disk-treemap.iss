@@ -18,6 +18,9 @@
 #define PreviewClsid "{{bf230967-50fa-4a34-b3c2-db2f4529315a}"
 #define PreviewShellex "{{8895b1c6-b41f-4c1c-a562-0d564250836f}"
 #define PrevhostAppId "{{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}"
+; The same GUIDs for [Code], where braces aren't doubled.
+#define PreviewClsidCode "{bf230967-50fa-4a34-b3c2-db2f4529315a}"
+#define PreviewShellexCode "{8895b1c6-b41f-4c1c-a562-0d564250836f}"
 
 [Setup]
 AppId={{6F1C2B7A-6E2D-4C8E-9C1B-3D7A2E5F8B41}
@@ -80,9 +83,22 @@ Root: HKA; Subkey: "Software\Classes\CLSID\{#PreviewClsid}"; ValueType: string; 
 Root: HKA; Subkey: "Software\Classes\CLSID\{#PreviewClsid}"; ValueType: string; ValueName: "AppID"; ValueData: "{#PrevhostAppId}"; Tasks: preview
 Root: HKA; Subkey: "Software\Classes\CLSID\{#PreviewClsid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\dtm_preview.dll"; Tasks: preview
 Root: HKA; Subkey: "Software\Classes\CLSID\{#PreviewClsid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: preview
-Root: HKA; Subkey: "Software\Classes\Directory\shellex\{#PreviewShellex}"; ValueType: string; ValueName: ""; ValueData: "{#PreviewClsid}"; Flags: uninsdeletekey; Tasks: preview
-Root: HKA; Subkey: "Software\Classes\Drive\shellex\{#PreviewShellex}"; ValueType: string; ValueName: ""; ValueData: "{#PreviewClsid}"; Flags: uninsdeletekey; Tasks: preview
+; The folder and drive preview slots are shared: only take one that's free (or already ours),
+; and on uninstall remove only our value, so another app's preview handler is never lost.
+Root: HKA; Subkey: "Software\Classes\Directory\shellex\{#PreviewShellex}"; ValueType: string; ValueName: ""; ValueData: "{#PreviewClsid}"; Flags: uninsdeletevalue; Tasks: preview; Check: PreviewSlotFree('Directory')
+Root: HKA; Subkey: "Software\Classes\Drive\shellex\{#PreviewShellex}"; ValueType: string; ValueName: ""; ValueData: "{#PreviewClsid}"; Flags: uninsdeletevalue; Tasks: preview; Check: PreviewSlotFree('Drive')
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\PreviewHandlers"; ValueType: string; ValueName: "{#PreviewClsid}"; ValueData: "Disk Treemap Preview"; Flags: uninsdeletevalue; Tasks: preview
+
+[Code]
+// True if no other preview handler is registered for this type (Directory or Drive).
+function PreviewSlotFree(TypeName: String): Boolean;
+var
+  Current: String;
+begin
+  Result := True;
+  if RegQueryStringValue(HKA, 'Software\Classes\' + TypeName + '\shellex\{#PreviewShellexCode}', '', Current) then
+    Result := (Current = '') or (CompareText(Current, '{#PreviewClsidCode}') = 0);
+end;
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

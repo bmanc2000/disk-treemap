@@ -66,6 +66,12 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
       - name: Installer
         shell: pwsh
         run: ./scripts/build-installer.ps1 -OutDir dist
@@ -112,6 +118,11 @@ jobs:
           gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @files --clobber
+            # Remove files an earlier build of this release had and this one doesn't make.
+            $names = $files | ForEach-Object { Split-Path $_ -Leaf }
+            gh release view $env:TAG --json assets --jq '.assets[].name' |
+              Where-Object { $names -notcontains $_ } |
+              ForEach-Object { gh release delete-asset $env:TAG $_ --yes }
           } else {
             gh release create $env:TAG @files --title "Disk Treemap $env:TAG" --notes-file (Join-Path $env:RUNNER_TEMP notes.md) --generate-notes
           }

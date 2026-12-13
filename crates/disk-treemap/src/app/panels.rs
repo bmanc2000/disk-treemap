@@ -181,9 +181,11 @@ impl App {
                 })
                 .response;
             self.header_action(&ctx, Dock::Explorer, action, r.rect);
-            // Keep the width it was dragged to, for next time.
+            // Keep the width it was dragged to, for next time; not a width forced on it by a
+            // narrower window (that would lose the chosen width).
             let w = r.rect.width().round();
             if action == HeaderAction::None
+                && w < max_w - 1.0
                 && (w - self.settings.tree_width).abs() >= 1.0
                 && !ctx.input(|i| i.pointer.any_down())
             {

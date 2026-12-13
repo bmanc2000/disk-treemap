@@ -299,7 +299,9 @@ impl App {
             .into_iter()
             .filter(|d| self.is_shown(*d) && self.is_floating(*d))
             .count();
-        if floating == 0 && !self.see_through() {
+        // Minimized, the panels' windows are hidden with it: nothing to do until it's back.
+        let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
+        if minimized || (floating == 0 && !self.see_through()) {
             return;
         }
         let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
