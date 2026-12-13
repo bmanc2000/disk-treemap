@@ -37,12 +37,16 @@ Pick the version: while the major version is 0, bump the minor version for new f
 ## What a release contains
 
 - `disk-treemap-<version>-setup.exe`: the installer, made by Inno Setup from
-  `installer/disk-treemap.iss`. It installs for the current user without admin rights, or for
-  all users. It adds Start-menu and Apps & features entries and, optionally, the right-click
-  "Open in Disk Treemap". It needs no PowerShell. `task installer` builds it locally (after
+  `installer/disk-treemap.iss`. It installs for the current user in
+  `%LOCALAPPDATA%\Programs\DiskTreemap` without admin rights. It adds Start-menu and Apps &
+  features entries and, optionally, the right-click "Open in Disk Treemap". It needs no
+  PowerShell. `task installer` builds it locally (after
   `winget install JRSoftware.InnoSetup`).
 - `disk-treemap-v<version>-windows-x64.zip`: the portable app, with the PowerShell install scripts.
-- `SHA256SUMS.txt`: checksums of both.
+- `disk-treemap_<version>_amd64.deb`: the Ubuntu/Debian package, built by `cargo-deb` on
+  Ubuntu 24.04 in the workflow's `deb` job from `[package.metadata.deb]` in
+  `crates/disk-treemap/Cargo.toml`. `task deb` builds it locally.
+- `SHA256SUMS.txt`: checksums of all of them.
 
 ## Code signing (optional)
 

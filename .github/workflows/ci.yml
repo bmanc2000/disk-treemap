@@ -55,3 +55,8 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build --workspace --release
+      - name: Debian package
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb -p disk-treemap --no-build
+          ls -l target/debian

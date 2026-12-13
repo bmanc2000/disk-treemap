@@ -27,6 +27,10 @@ fi
 # shellcheck disable=SC1091
 . "$HOME/.cargo/env"
 rustup component add rustfmt clippy >/dev/null
+# For `task deb`.
+if ! command -v cargo-deb >/dev/null; then
+    cargo install cargo-deb --locked --quiet
+fi
 
 echo "==> Task"
 if ! command -v task >/dev/null; then

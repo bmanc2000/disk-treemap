@@ -9,12 +9,16 @@ An Explorer preview handler for folders (`dtm-preview`) is in progress and pause
 ## Download
 
 **Windows:** get `disk-treemap-<version>-setup.exe` from the [Releases](../../releases) page and
-run it. It installs for you alone (no admin rights) or for everyone, and adds a Start-menu entry
-and, optionally, "Open in Disk Treemap" on folders' and drives' right-click menus. Remove it from
+run it. It installs for you, in `%LOCALAPPDATA%\Programs\DiskTreemap`, without admin rights. It
+adds a Start-menu entry and, optionally, "Open in Disk Treemap" on folders' and drives'
+right-click menus. Remove it from
 **Settings › Apps**. Until releases are code-signed, Windows may say "Windows protected your
 PC": choose **More info › Run anyway**. A portable zip is there too.
 
-**Linux / WSL2:** see [Linux and WSL2](#linux-and-wsl2). What changed
+**Ubuntu 24.04 or newer, including WSL2:** get `disk-treemap_<version>_amd64.deb` from the same
+page and install it with `sudo apt install ./disk-treemap_<version>_amd64.deb`. apt brings in the
+libraries it needs. Then run `disk-treemap`, or pick it from the menu; under WSLg it is in the
+Windows Start menu. Remove it with `sudo apt remove disk-treemap`. What changed
 in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
 [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -59,7 +63,8 @@ Binaries land in `target\release`: `disk-treemap.exe` (the app) and `dtm_preview
 ## Linux and WSL2
 
 The app also builds and runs on Ubuntu 24.04 and 26.04, including under WSL2 (WSLg shows its
-window on the Windows desktop). From a checkout, in the Ubuntu shell:
+window on the Windows desktop). To install a release, use the `.deb` (see [Download](#download)).
+To build it, from a checkout, in the Ubuntu shell:
 
 ```bash
 bash scripts/setup-ubuntu.sh   # system packages, Rust and Task; run once
@@ -67,6 +72,7 @@ bash scripts/setup-ubuntu.sh   # system packages, Rust and Task; run once
 task build:release
 task run:release -- /home      # or any folder
 task install                   # ~/.local/bin/disk-treemap, plus a Start-menu entry under WSLg
+task deb                       # or build the .deb (target/debian)
 ```
 
 A checkout on a Windows drive (`/mnt/c/...`) builds into `~/.cache/disk-treemap/target`,

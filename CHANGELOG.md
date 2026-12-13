@@ -6,6 +6,17 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Added
+- An Ubuntu/Debian package, `disk-treemap_<version>_amd64.deb`, for Ubuntu 24.04 and newer,
+  including WSL2. Install it with `sudo apt install ./disk-treemap_<version>_amd64.deb`. It adds
+  a menu entry with the icon, which WSLg puts in the Windows Start menu. `task deb` builds it.
+
+### Changed
+- The Windows installer always installs for the current user, in
+  `%LOCALAPPDATA%\Programs\DiskTreemap`, so it never needs admin rights. The experimental
+  Explorer preview handler, which only works from Program Files, is no longer in the installer.
+- `scripts\install.ps1` installs to `%LOCALAPPDATA%\DiskTreemap\bin` by default.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added
