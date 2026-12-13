@@ -30,7 +30,8 @@ disk-treemap.exe [PATH] [--threads N]
   instead, beside the treemap rather than over it: the command bar at the top, the Explorer on
   the left, details on the right and the status at the bottom. Drag the Explorer's edge to resize it.
 - **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
-  in **Settings › Window opacity**.
+  in **Settings › Window opacity**. The app draws with Direct3D 12 for this (set
+  `WGPU_BACKEND=vulkan` to use Vulkan instead, without see-through).
 - The theme (light, dark or follow Windows), the tile colours (Vivid, Classic, Deep or
   Colour-blind safe), the panels' opacity and the blur behind them are in
   **Settings** (Ctrl+,). Blur needs the GPU renderer; Settings shows which graphics adapter is used.

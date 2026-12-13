@@ -23,6 +23,8 @@ const EDGE: f32 = 12.0;
 const BAR_H: f32 = 46.0;
 const DETAILS_W: f32 = 290.0;
 const TREE_MIN_W: f32 = 220.0;
+/// Narrowest the treemap gets beside panels docked along the edges.
+const MAP_MIN_W: f32 = 240.0;
 
 /// The panels that float over the treemap, or in windows of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,13 +328,21 @@ impl App {
         }
 
         if self.settings.show_tree && self.floating_rect(PanelKind::Explorer).is_none() {
+            // Leave room for the docked details panel and some treemap, whatever the saved width.
+            let details_w =
+                if self.settings.show_details && self.floating_rect(PanelKind::Details).is_none() {
+                    DETAILS_W + 30.0
+                } else {
+                    0.0
+                };
+            let max_w = (ui.available_width() - details_w - MAP_MIN_W).max(TREE_MIN_W);
             let reveal = std::mem::take(&mut self.reveal_in_tree);
             let mut pop = false;
             let r = egui::Panel::left("edge-explorer")
                 .frame(frame)
                 .resizable(true)
-                .default_size(self.settings.tree_width)
-                .size_range(TREE_MIN_W..=700.0)
+                .default_size(self.settings.tree_width.min(max_w))
+                .size_range(TREE_MIN_W..=max_w)
                 .show(ui, |ui| {
                     pop = self.explorer_contents(ui, root, reveal, false, true, actions);
                 })

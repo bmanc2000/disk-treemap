@@ -121,6 +121,11 @@ pub struct App {
     viewport_cmds: Vec<Cmd>,
     /// Where a panel being dragged was grabbed, relative to its top-left corner.
     drag_grab: Option<egui::Vec2>,
+    /// Windows whose backing surface has been made transparent, and at what size (see
+    /// `backing`), and when that was last checked.
+    cleared_windows: std::collections::HashMap<isize, (i32, i32)>,
+    cleared_at: Option<std::time::Instant>,
+
     reveal_in_tree: bool,
     threads_dirty: bool,
     /// After a rescan, re-focus this folder once the scan has found it.
@@ -160,6 +165,9 @@ impl App {
             float_save_due: None,
             viewport_cmds: Vec::new(),
             drag_grab: None,
+            cleared_windows: Default::default(),
+            cleared_at: None,
+
             reveal_in_tree: false,
             threads_dirty: false,
             pending_focus: None,
@@ -1022,6 +1030,30 @@ impl eframe::App for App {
             self.title = title;
         }
 
+        // See-through: make the surface Windows puts under each window transparent once the
+        // window is visible, and again after it is resized. Windows are shown after their first
+        // frame and the panels' windows open later, so keep checking until each has been done.
+        if self.settings.see_through
+            && self
+                .cleared_at
+                .is_none_or(|t| t.elapsed() > Duration::from_millis(200))
+        {
+            let visible = crate::backing::clear_windows(&mut self.cleared_windows);
+            self.cleared_at = Some(std::time::Instant::now());
+            let windows = 1 + [
+                self.settings.floating.command_bar,
+                self.settings.floating.explorer,
+                self.settings.floating.details,
+                self.settings.floating.status,
+            ]
+            .iter()
+            .filter(|r| r.is_some())
+            .count();
+            if visible < windows {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+        }
+
         let mut actions = Vec::new();
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
@@ -1038,6 +1070,8 @@ impl eframe::App for App {
                 let finished = !self.scanning();
                 let blur =
                     Some(self.settings.panel_blur).filter(|r| *r > 0.0 && self.renderer.is_some());
+                let gpu_fade = (self.settings.see_through && self.renderer.is_some())
+                    .then_some(self.settings.window_opacity);
                 if self.settings.dock_panels {
                     // Along the edges; the treemap gets what is left.
                     self.edge_panels(ui, &root, &focus, &mut actions, &mut cmds);
@@ -1050,6 +1084,7 @@ impl eframe::App for App {
                             finished,
                             self.selection.as_ref(),
                             blur,
+                            gpu_fade,
                             &mut actions,
                         );
                     })

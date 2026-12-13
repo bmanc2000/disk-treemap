@@ -6,7 +6,7 @@ use crate::{style, tree};
 use dtm_core::{format, DirNode};
 use dtm_layout::{hit_test, layout, NestedOptions, Rect as LRect, Tile, TileKind};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, StrokeKind,
+    self, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ pub struct TreemapView {
     /// The tiles as plain rectangles for the panels' blurred backgrounds, and what it was built
     /// from: (layout_gen, dark mode, tile colours).
     scene: Arc<Scene>,
-    scene_key: Option<(u64, bool, style::TileColors, u32)>,
+    scene_key: Option<(u64, bool, style::TileColors)>,
 }
 
 impl TreemapView {
@@ -122,6 +122,7 @@ impl TreemapView {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -129,6 +130,7 @@ impl TreemapView {
         finished: bool,
         selection: Option<&Selection>,
         backdrop_radius: Option<f32>,
+        gpu_fade: Option<f32>,
         actions: &mut Vec<Action>,
     ) {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
@@ -136,7 +138,21 @@ impl TreemapView {
         let v = ui.visuals().clone();
         self.update_scene(rect, &v);
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, style::see_through(v.extreme_bg_color));
+        // On a see-through window the tiles are painted solid and then faded together on the
+        // GPU (`gpu_fade`), so overlapping tiles don't add up to something more opaque. Labels
+        // and outlines go on top, solid. Without the GPU renderer each fill is translucent.
+        let gpu_fade = gpu_fade.filter(|a| *a < 1.0);
+        let fill = |c: Color32| {
+            if gpu_fade.is_some() {
+                c
+            } else {
+                style::see_through(c)
+            }
+        };
+        painter.rect_filled(rect, 0.0, fill(v.extreme_bg_color));
+        let fills_idx = painter.add(Shape::Noop);
+        let fade_idx = painter.add(Shape::Noop);
+        let mut fills = Vec::with_capacity(self.tiles.len());
 
         let label_font = FontId::proportional(11.5);
         let header_font = FontId::proportional(12.0);
@@ -151,11 +167,11 @@ impl TreemapView {
             match &t.kind {
                 TileKind::Dir(_) => {
                     let radius = if t.header > 0.0 { 5.0 } else { 3.0 };
-                    painter.rect_filled(
+                    fills.push(Shape::rect_filled(
                         pr,
                         corner(pr, radius),
-                        style::see_through(tile_fill(&v, t)),
-                    );
+                        fill(tile_fill(&v, t)),
+                    ));
                     if t.header > 0.0 && pr.width() > 30.0 {
                         let hr = Rect::from_min_size(
                             pr.min,
@@ -180,7 +196,11 @@ impl TreemapView {
                     }
                 }
                 TileKind::File(cat) => {
-                    painter.rect_filled(pr, corner(pr, 3.0), style::see_through(tile_fill(&v, t)));
+                    fills.push(Shape::rect_filled(
+                        pr,
+                        corner(pr, 3.0),
+                        fill(tile_fill(&v, t)),
+                    ));
                     if labelled && pr.width() > 40.0 && pr.height() > 15.0 {
                         let ink = style::category_text(&v, *cat);
                         let clip = painter.with_clip_rect(pr.shrink(2.0));
@@ -209,7 +229,11 @@ impl TreemapView {
                         Some(_) => style::ink_on(tile_fill(&v, t)),
                         None => v.weak_text_color(),
                     };
-                    painter.rect_filled(pr, corner(pr, 3.0), style::see_through(tile_fill(&v, t)));
+                    fills.push(Shape::rect_filled(
+                        pr,
+                        corner(pr, 3.0),
+                        fill(tile_fill(&v, t)),
+                    ));
                     if labelled && pr.width() > 70.0 && pr.height() > 16.0 {
                         painter.with_clip_rect(pr.shrink(2.0)).text(
                             pr.center(),
@@ -221,6 +245,10 @@ impl TreemapView {
                     }
                 }
             }
+        }
+        painter.set(fills_idx, Shape::Vec(fills));
+        if let Some(a) = gpu_fade {
+            painter.set(fade_idx, crate::blur::fade(rect, a));
         }
         // Labelled folders (the top levels) get a faint outline, so the groups stay readable.
         for t in self.tiles.iter().skip(1).filter(|t| t.header > 0.0) {
@@ -347,12 +375,7 @@ impl TreemapView {
     }
 
     fn update_scene(&mut self, rect: Rect, v: &egui::Visuals) {
-        let k = (
-            self.layout_gen,
-            v.dark_mode,
-            style::tile_colors(),
-            style::window_opacity().to_bits(),
-        );
+        let k = (self.layout_gen, v.dark_mode, style::tile_colors());
         if self.scene_key == Some(k) {
             return;
         }
@@ -361,11 +384,11 @@ impl TreemapView {
             version: self.scene.version + 1,
             instances: Vec::with_capacity(self.tiles.len() * crate::blur::INSTANCE_BYTES),
         };
-        scene.push(rect, style::see_through(v.extreme_bg_color));
+        scene.push(rect, v.extreme_bg_color);
         for t in self.tiles.iter().skip(1) {
             let r = to_rect(&t.rect);
             if r.width() >= 0.5 && r.height() >= 0.5 {
-                scene.push(inset(r), style::see_through(tile_fill(v, t)));
+                scene.push(inset(r), tile_fill(v, t));
             }
         }
         self.scene = Arc::new(scene);
