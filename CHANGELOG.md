@@ -6,6 +6,17 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Added
+- Drag a dock panel by its title bar to float it, and drag it back to dock it, like VS Code. The
+  place it will dock lights up as the pointer nears the panel's side of the main window.
+- Where a floating panel is over the main window, its background is the treemap behind it,
+  frosted, and it follows the panel as it moves (Windows).
+
+### Changed
+- On Windows, floating panels' windows have no title bar of their own: the panel's title bar
+  moves the window, and its close button hides the panel. They resize from their edges and keep
+  rounded corners and a shadow.
+
 ## [1.0.1] - 2026-12-13
 
 ### Added

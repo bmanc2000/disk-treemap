@@ -1,7 +1,13 @@
 //! The main window's furniture: the toolbar, the status bar, and the two dock panels, the
-//! Explorer (folder tree) and Details. Like dock widgets in Qt, a dock panel sits beside the
-//! treemap or floats in a window of its own: its title bar has a float/dock button (or
-//! double-click the title), and closing a floating panel's window hides the panel.
+//! Explorer (folder tree) and Details. Like dock widgets in Qt or VS Code, a dock panel sits
+//! beside the treemap or floats in a window of its own. Drag a panel by its title bar to float
+//! it; drag it back near its side of the main window, where the place it will dock lights up, and
+//! let go to dock it. The title bar's float/dock button (or a double-click on the title) does
+//! the same, and its close button hides the panel.
+//!
+//! On Windows the app moves a dragged panel's window itself, every frame, so the panel's frosted
+//! background keeps up. Elsewhere (Wayland doesn't let apps place windows) dragging a docked
+//! panel's title floats it, and a floating panel moves with its window's own title bar.
 
 use super::{
     drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_SEE_THROUGH,
@@ -59,13 +65,42 @@ impl Dock {
 }
 
 /// What a dock panel's title bar asked for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum HeaderAction {
     None,
     /// Float a docked panel, or dock a floating one.
     ToggleFloat,
     /// Hide the panel.
     Close,
+    /// The title bar started being dragged, from this point (the window's points).
+    Drag(egui::Pos2),
+}
+
+/// A dock panel being dragged by its title bar (Windows).
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug)]
+pub struct DockDrag {
+    dock: Dock,
+    /// Where in the panel's window the pointer holds it (points from its top-left corner).
+    grab: Vec2,
+    /// Where the drag started on the screen (points), to tell a drag from a click.
+    start: egui::Pos2,
+    /// The panel's size when the drag started.
+    size: Vec2,
+    /// It started docked and hasn't come out yet.
+    docked: bool,
+}
+
+/// How near (points) to its side of the main window a dragged panel's pointer must come for the
+/// panel to dock there.
+#[cfg(windows)]
+const DOCK_REACH: f32 = 72.0;
+
+/// The cursor on the screen, in points of the main window, read from the system (Windows).
+#[cfg(windows)]
+fn cursor_screen(ctx: &egui::Context) -> Option<egui::Pos2> {
+    let ppp = ctx.pixels_per_point();
+    crate::backing::cursor_px().map(|(x, y)| egui::pos2(x / ppp, y / ppp))
 }
 
 impl App {
@@ -222,6 +257,7 @@ impl App {
     fn header_action(&mut self, ctx: &egui::Context, dock: Dock, action: HeaderAction, at: Rect) {
         match action {
             HeaderAction::None => {}
+            HeaderAction::Drag(press) => self.start_drag(ctx, dock, press, at),
             HeaderAction::ToggleFloat => {
                 if self.is_floating(dock) {
                     self.dock(dock);
@@ -233,6 +269,142 @@ impl App {
                 self.set_shown(dock, false);
                 self.settings.save();
             }
+        }
+    }
+
+    /// A dock panel's title bar started being dragged at `press` (points in the window it's in);
+    /// `at` is the panel's rectangle there (`Rect::NOTHING` for a floating panel, whose window is
+    /// the panel).
+    fn start_drag(&mut self, ctx: &egui::Context, dock: Dock, press: egui::Pos2, at: Rect) {
+        let floating = self.is_floating(dock);
+        #[cfg(windows)]
+        {
+            let Some(start) = cursor_screen(ctx) else {
+                return;
+            };
+            let (grab, size) = if floating {
+                let size = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size());
+                (press.to_vec2(), size.unwrap_or(dock.min_size()))
+            } else {
+                (press - at.min, at.size())
+            };
+            self.dock_drag = Some(DockDrag {
+                dock,
+                grab,
+                start,
+                size,
+                docked: !floating,
+            });
+            ctx.request_repaint();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = press;
+            if floating {
+                // The window system moves it, by the window's own title bar's rules.
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            } else {
+                self.float(ctx, dock, at);
+            }
+        }
+    }
+
+    /// Follow a dragged dock panel (Windows): float it once it leaves its dock, move its window
+    /// with the cursor, light up the place it would dock while the cursor is near its side of the
+    /// main window, and when the button is let go, dock it there or leave it floating. Call once
+    /// a frame from the main window, after the panels.
+    #[cfg(windows)]
+    pub(super) fn follow_dock_drag(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.dock_drag else {
+            return;
+        };
+        let released = !crate::backing::left_button_down();
+        let (Some(cursor), Some(main)) =
+            (cursor_screen(ctx), ctx.input(|i| i.viewport().inner_rect))
+        else {
+            self.dock_drag = None;
+            return;
+        };
+        if d.docked {
+            if released {
+                // A click on the title, not a drag.
+                self.dock_drag = None;
+                return;
+            }
+            if (cursor - d.start).length() < 8.0 {
+                ctx.request_repaint();
+                return;
+            }
+            // Out of the dock: a window of its own, under the pointer.
+            let at = cursor - d.grab;
+            let size = d.size.max(d.dock.min_size()).min(egui::vec2(480.0, 900.0));
+            *d.dock.slot(&mut self.settings.floating) = Some([at.x, at.y, size.x, size.y]);
+            self.float_spawn[d.dock.index()] = None;
+            d.docked = false;
+        } else {
+            ctx.send_viewport_cmd_to(
+                panel_viewport(d.dock),
+                egui::ViewportCommand::OuterPosition(cursor - d.grab),
+            );
+        }
+        let target = self.dock_target(d.dock, cursor - main.min.to_vec2());
+        if released {
+            self.dock_drag = None;
+            if target.is_some() {
+                self.dock(d.dock);
+            } else {
+                self.settings.save();
+            }
+            return;
+        }
+        if let Some(t) = target {
+            // Where it will dock if let go now: VS Code's translucent overlay.
+            let v = ctx.global_style().visuals.clone();
+            let accent = style::accent(&v);
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("dock-target"),
+            ));
+            painter.rect(
+                t.shrink(2.0),
+                6.0,
+                accent.gamma_multiply(0.22),
+                egui::Stroke::new(2.0, accent.gamma_multiply(0.8)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        self.dock_drag = Some(d);
+        ctx.request_repaint();
+    }
+
+    /// Where `dock` would dock if a drag ended with the pointer at `pointer` (main-window points),
+    /// or `None` if the pointer isn't near enough to the panel's side of the main window.
+    #[cfg(windows)]
+    fn dock_target(&self, dock: Dock, pointer: egui::Pos2) -> Option<Rect> {
+        let body = self.body_rect;
+        if !body.is_positive() || pointer.y < body.top() || pointer.y > body.bottom() {
+            return None;
+        }
+        match dock {
+            Dock::Explorer
+                if pointer.x >= body.left() - 8.0 && pointer.x < body.left() + DOCK_REACH =>
+            {
+                let w = self
+                    .settings
+                    .tree_width
+                    .clamp(TREE_MIN_W, body.width() * 0.5);
+                Some(Rect::from_min_size(body.min, egui::vec2(w, body.height())))
+            }
+            Dock::Details
+                if pointer.x <= body.right() + 8.0 && pointer.x > body.right() - DOCK_REACH =>
+            {
+                let w = DETAILS_W.min(body.width() * 0.5);
+                Some(Rect::from_min_max(
+                    egui::pos2(body.right() - w, body.top()),
+                    body.max,
+                ))
+            }
+            _ => None,
         }
     }
 
@@ -310,62 +482,68 @@ impl App {
             .with_min_inner_size(dock.min_size())
             // A tool window of the main one: no taskbar button of its own.
             .with_taskbar(false)
+            // On Windows the panel's own title bar is the window's (see the module docs).
+            .with_decorations(!cfg!(windows))
             .with_transparent(SEE_THROUGH);
         let mut add_contents = Some(add_contents);
         let mut action = HeaderAction::None;
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of(("dtm-panel", dock.index())),
-            builder,
-            |ui, _class| {
-                // Keyboard shortcuts work while a panel's window has focus too.
-                let mut keys = Vec::new();
-                self.shortcuts(ui.ctx(), &mut keys);
-                self.viewport_cmds.extend(keys);
-                // Frosted glass where the window is over the main one: the blurred treemap under
-                // it, tinted. Otherwise the plain panel colour.
-                let mut fill = style::see_through(ui.visuals().panel_fill);
-                let origin = ui.ctx().input(|i| i.viewport().inner_rect).map(|r| r.min);
-                if let (Some(b), Some(origin)) = (backdrop, origin) {
-                    let rect = ui.ctx().content_rect();
-                    let tint = style::glass_fill(ui.visuals());
-                    let slot = blur::SLOT_PANEL + dock.index() as u32;
-                    ui.painter()
-                        .add(b.shape_in(rect, 0.0, slot, tint, Some(origin)));
-                    fill = Color32::TRANSPARENT;
-                }
-                egui::CentralPanel::default()
-                    .frame(
-                        egui::Frame::central_panel(ui.style())
-                            .fill(fill)
-                            .inner_margin(Margin::symmetric(10, 6)),
-                    )
-                    .show(ui, |ui| {
-                        action = dock_header(ui, dock, true, info.as_deref());
-                        if let Some(add) = add_contents.take() {
-                            add(self, ui);
-                        }
-                    });
-                let (close, inner, outer) = ui.ctx().input(|i| {
-                    let v = i.viewport();
-                    (v.close_requested(), v.inner_rect, v.outer_rect)
-                });
-                if close {
-                    // Like a floating dock widget: closing hides the panel. Showing it again
-                    // (View menu, toolbar or shortcut) brings the window back.
-                    action = HeaderAction::Close;
-                } else if let Some(r) = inner {
-                    // The builder places the window by its outer frame and sizes it by its
-                    // client area, so save the same.
-                    let min = outer.map_or(r.min, |o| o.min);
-                    let now = [min.x, min.y, r.width(), r.height()];
-                    let slot = dock.slot(&mut self.settings.floating);
-                    if *slot != Some(now) {
-                        *slot = Some(now);
-                        self.float_save_due.get_or_insert_with(Instant::now);
+        ctx.show_viewport_immediate(panel_viewport(dock), builder, |ui, _class| {
+            // Keyboard shortcuts work while a panel's window has focus too.
+            let mut keys = Vec::new();
+            self.shortcuts(ui.ctx(), &mut keys);
+            self.viewport_cmds.extend(keys);
+            // Frosted glass where the window is over the main one: the blurred treemap under
+            // it, tinted. Otherwise the plain panel colour.
+            let mut fill = style::see_through(ui.visuals().panel_fill);
+            let origin = ui.ctx().input(|i| i.viewport().inner_rect).map(|r| r.min);
+            if let (Some(b), Some(origin)) = (backdrop, origin) {
+                let rect = ui.ctx().content_rect();
+                let tint = style::glass_fill(ui.visuals());
+                let slot = blur::SLOT_PANEL + dock.index() as u32;
+                ui.painter()
+                    .add(b.shape_in(rect, 0.0, slot, tint, Some(origin)));
+                fill = Color32::TRANSPARENT;
+            }
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::central_panel(ui.style())
+                        .fill(fill)
+                        .inner_margin(Margin::symmetric(10, 6)),
+                )
+                .show(ui, |ui| {
+                    action = dock_header(ui, dock, true, info.as_deref());
+                    // A drag is measured in the panel's own window, so it starts here.
+                    if let HeaderAction::Drag(press) = action {
+                        self.start_drag(ui.ctx(), dock, press, Rect::NOTHING);
+                        action = HeaderAction::None;
                     }
+                    if let Some(add) = add_contents.take() {
+                        add(self, ui);
+                    }
+                });
+            if cfg!(windows) {
+                window_edges(ui);
+            }
+            let (close, inner, outer) = ui.ctx().input(|i| {
+                let v = i.viewport();
+                (v.close_requested(), v.inner_rect, v.outer_rect)
+            });
+            if close {
+                // Like a floating dock widget: closing hides the panel. Showing it again
+                // (View menu, toolbar or shortcut) brings the window back.
+                action = HeaderAction::Close;
+            } else if let Some(r) = inner {
+                // The builder places the window by its outer frame and sizes it by its
+                // client area, so save the same.
+                let min = outer.map_or(r.min, |o| o.min);
+                let now = [min.x, min.y, r.width(), r.height()];
+                let slot = dock.slot(&mut self.settings.floating);
+                if *slot != Some(now) {
+                    *slot = Some(now);
+                    self.float_save_due.get_or_insert_with(Instant::now);
                 }
-            },
-        );
+            }
+        });
         self.header_action(ctx, dock, action, Rect::NOTHING);
     }
 
@@ -557,10 +735,17 @@ impl App {
 /// floats or docks the panel too.
 fn dock_header(ui: &mut egui::Ui, dock: Dock, floating: bool, info: Option<&str>) -> HeaderAction {
     let width = ui.available_width();
-    let (rect, bar) = ui.allocate_exact_size(egui::vec2(width, HEADER_H), Sense::click());
+    let (rect, bar) = ui.allocate_exact_size(egui::vec2(width, HEADER_H), Sense::click_and_drag());
     let mut action = HeaderAction::None;
     if bar.double_clicked() {
         action = HeaderAction::ToggleFloat;
+    } else if bar.drag_started() {
+        if let Some(p) = bar.interact_pointer_pos() {
+            action = HeaderAction::Drag(p);
+        }
+    }
+    if bar.hovered() || bar.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Move);
     }
     let mut row = ui.new_child(
         egui::UiBuilder::new()
@@ -573,7 +758,8 @@ fn dock_header(ui: &mut egui::Ui, dock: Dock, floating: bool, info: Option<&str>
         row.weak(info);
     }
     row.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if !floating && header_button(ui, Icon::Close, "Hide this panel") {
+        // A floating panel on Windows has no window title bar, so it always gets the button.
+        if (!floating || cfg!(windows)) && header_button(ui, Icon::Close, "Hide this panel") {
             action = HeaderAction::Close;
         }
         let (icon, tip) = if floating {
@@ -599,6 +785,91 @@ fn dock_header(ui: &mut egui::Ui, dock: Dock, floating: bool, info: Option<&str>
     );
     ui.add_space(6.0);
     action
+}
+
+/// The viewport (window) of a floating dock panel.
+fn panel_viewport(dock: Dock) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(("dtm-panel", dock.index()))
+}
+
+/// The edges of a floating panel's borderless window: a thin border, and handles to resize it
+/// from its sides and corners, as a titled window has.
+fn window_edges(ui: &mut egui::Ui) {
+    use egui::ResizeDirection as Dir;
+    let r = ui.ctx().content_rect();
+    let v = ui.visuals();
+    ui.ctx()
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("panel-border"),
+        ))
+        .rect_stroke(r, 0.0, v.window_stroke, egui::StrokeKind::Inside);
+    let e = 5.0;
+    let c = 12.0;
+    let handles = [
+        (
+            Rect::from_min_max(
+                egui::pos2(r.left() + c, r.top()),
+                egui::pos2(r.right() - c, r.top() + e),
+            ),
+            Dir::North,
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            Rect::from_min_max(
+                egui::pos2(r.left() + c, r.bottom() - e),
+                egui::pos2(r.right() - c, r.bottom()),
+            ),
+            Dir::South,
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            Rect::from_min_max(
+                egui::pos2(r.left(), r.top() + c),
+                egui::pos2(r.left() + e, r.bottom() - c),
+            ),
+            Dir::West,
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            Rect::from_min_max(
+                egui::pos2(r.right() - e, r.top() + c),
+                egui::pos2(r.right(), r.bottom() - c),
+            ),
+            Dir::East,
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            Rect::from_min_size(r.min, egui::vec2(c, c)),
+            Dir::NorthWest,
+            CursorIcon::ResizeNwSe,
+        ),
+        (
+            Rect::from_min_size(egui::pos2(r.right() - c, r.top()), egui::vec2(c, c)),
+            Dir::NorthEast,
+            CursorIcon::ResizeNeSw,
+        ),
+        (
+            Rect::from_min_size(egui::pos2(r.left(), r.bottom() - c), egui::vec2(c, c)),
+            Dir::SouthWest,
+            CursorIcon::ResizeNeSw,
+        ),
+        (
+            Rect::from_min_size(egui::pos2(r.right() - c, r.bottom() - c), egui::vec2(c, c)),
+            Dir::SouthEast,
+            CursorIcon::ResizeNwSe,
+        ),
+    ];
+    for (i, (rect, dir, cursor)) in handles.into_iter().enumerate() {
+        let resp = ui.interact(rect, egui::Id::unique(("panel-edge", i)), Sense::drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        if resp.drag_started() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+        }
+    }
 }
 
 /// A small icon button in a dock panel's title bar.

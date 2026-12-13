@@ -1,7 +1,10 @@
 //! Housekeeping for the app's windows on Windows.
 //!
 //! Floating panels: their windows are owned by the main window, as Qt's floating dock widgets
-//! are, so they stay above it, minimize with it and have no taskbar buttons of their own.
+//! are, so they stay above it, minimize with it and have no taskbar buttons of their own. They
+//! have no Windows title bar (the panel's own title bar moves them), so they get the rounded
+//! corners and shadow a titled window has. While a panel is dragged, the app reads the cursor and
+//! the mouse button from Windows directly, whichever window has the mouse.
 //!
 //! See-through: Windows composites a window's own (GDI) surface under what the app presents, and fills it
 //! white when the window is first shown. Presenting through DirectComposition (see
@@ -11,11 +14,19 @@
 
 use std::collections::HashMap;
 use windows::core::BOOL;
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+};
 use windows::Win32::Graphics::Gdi::{
     FillRect, GetDC, GetStockObject, ReleaseDC, BLACK_BRUSH, HBRUSH,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId,
     IsWindowVisible, SetWindowLongPtrW, GWLP_HWNDPARENT,
@@ -23,6 +34,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// The class winit registers its windows under.
 const WINIT_CLASS: &str = "Window Class";
+
+/// Where the mouse cursor is on the screen, in pixels.
+pub fn cursor_px() -> Option<(f32, f32)> {
+    let mut p = POINT::default();
+    // SAFETY: `p` is a valid out-parameter.
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x as f32, p.y as f32))
+}
+
+/// Whether the left mouse button is down now (not as of the last message).
+pub fn left_button_down() -> bool {
+    // SAFETY: no pointers involved.
+    (unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0
+}
 
 /// This process's visible app windows.
 fn app_windows() -> Vec<HWND> {
@@ -47,6 +72,21 @@ pub fn own_panel_windows(main: isize) -> usize {
         unsafe {
             if GetWindowLongPtrW(*h, GWLP_HWNDPARENT) != main {
                 SetWindowLongPtrW(*h, GWLP_HWNDPARENT, main);
+                // Rounded corners, and (with a 1-pixel frame) the shadow of a titled window.
+                let round: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+                let _ = DwmSetWindowAttribute(
+                    *h,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &round as *const _ as *const _,
+                    std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+                );
+                let margins = MARGINS {
+                    cxLeftWidth: 1,
+                    cxRightWidth: 1,
+                    cyTopHeight: 1,
+                    cyBottomHeight: 1,
+                };
+                let _ = DwmExtendFrameIntoClientArea(*h, &margins);
             }
         }
     }
