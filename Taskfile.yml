@@ -100,6 +100,12 @@ tasks:
     cmds:
       - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1
 
+  deb:
+    desc: "Linux: build the Ubuntu/Debian package (target/debian/*.deb); needs cargo-deb"
+    platforms: [linux]
+    cmds:
+      - cargo deb -p disk-treemap
+
   uninstall:
     desc: Remove the installed app
     cmds:

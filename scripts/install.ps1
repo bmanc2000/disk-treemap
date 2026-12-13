@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-  Installs Disk Treemap for the current user. Run from an elevated shell for the default
-  Program Files location.
+  Installs Disk Treemap for the current user, without admin rights. (The installer,
+  disk-treemap-<version>-setup.exe, is the easier way; this script is for the portable zip and
+  for development.)
 
 .DESCRIPTION
   Copies disk-treemap.exe and dtm_preview.dll from target\<Profile> to -InstallDir
-  (default %ProgramFiles%\DiskTreemap, which needs an elevated shell), then registers:
+  (default %LOCALAPPDATA%\DiskTreemap\bin, no admin rights needed), then registers:
     * the Explorer preview handler for folders (Directory) and drives (Drive)
     * an "Open in Disk Treemap" context-menu entry on folders and drives
   Restarts prevhost.exe so Explorer picks up the new DLL.
@@ -17,8 +18,9 @@ param(
     [ValidateSet('release', 'debug')]
     [string]$Profile = 'release',
     # Where the binaries go. Explorer's preview host only activates handlers whose DLL is in a
-    # folder ordinary users can't write to, so the preview needs Program Files (run elevated).
-    [string]$InstallDir = (Join-Path $env:ProgramFiles 'DiskTreemap')
+    # folder ordinary users can't write to: for the (experimental) preview, pass
+    # -InstallDir "$env:ProgramFiles\DiskTreemap" from an elevated shell.
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'DiskTreemap\bin')
 )
 $ErrorActionPreference = 'Stop'
 

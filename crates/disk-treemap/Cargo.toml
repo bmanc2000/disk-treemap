@@ -3,6 +3,32 @@ name = "disk-treemap"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "A fast disk-usage viewer: a multi-threaded scan shown as a live, squarified treemap"
+repository = "https://github.com/bmanc2000/disk-treemap"
+readme = "../../README.md"
+
+# The Ubuntu/Debian package: `task deb` (cargo-deb), and the Release workflow.
+[package.metadata.deb]
+maintainer = "Disk Treemap <https://github.com/bmanc2000/disk-treemap/issues>"
+copyright = "Disk Treemap contributors, MIT License"
+section = "utils"
+priority = "optional"
+# Name the file disk-treemap_<version>_amd64.deb (no Debian revision).
+revision = ""
+extended-description = """\
+Disk Treemap scans a folder or drive on many threads and shows the result as a folder tree and \
+a nested, squarified treemap that updates live while the scan runs. Under WSL2 it runs through \
+WSLg and appears in the Windows Start menu."""
+# $auto finds the libraries the binary links to; the window system and GPU libraries are loaded at
+# run time, so they're listed by hand.
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libxcursor1, libxrandr2, libxi6, libegl1, libgl1, libvulkan1"
+recommends = "mesa-vulkan-drivers, xdg-desktop-portal-gtk | xdg-desktop-portal-backend, xdg-utils"
+assets = [
+    ["target/release/disk-treemap", "usr/bin/", "755"],
+    ["../../packaging/linux/disk-treemap.desktop", "usr/share/applications/", "644"],
+    ["../../assets/icon.png", "usr/share/icons/hicolor/256x256/apps/disk-treemap.png", "644"],
+    ["../../README.md", "usr/share/doc/disk-treemap/README.md", "644"],
+]
 
 [dependencies]
 dtm-core = { path = "../dtm-core" }
