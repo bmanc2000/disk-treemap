@@ -9,7 +9,9 @@ An Explorer preview handler for folders (`dtm-preview`) is in progress and pause
 ## Download
 
 Get `disk-treemap-<version>-windows-x64.zip` from the
-[Releases](../../releases) page, unzip it and run `target\release\disk-treemap.exe`.
+[Releases](../../releases) page, unzip it and run `target\release\disk-treemap.exe`. What changed
+in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ## Usage
 

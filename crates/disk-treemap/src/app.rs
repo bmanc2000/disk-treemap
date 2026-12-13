@@ -891,6 +891,7 @@ impl App {
                 };
                 ui.add_space(10.0);
                 ui.weak("Settings are saved in %APPDATA%\\DiskTreemap\\settings.json.");
+                ui.weak(format!("Disk Treemap {}", env!("CARGO_PKG_VERSION")));
             });
         self.show_settings = open;
     }
