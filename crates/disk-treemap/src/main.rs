@@ -101,9 +101,11 @@ fn use_x11() -> bool {
 fn event_loop_hook() -> Option<eframe::EventLoopBuilderHook> {
     use winit::platform::x11::EventLoopBuilderExtX11;
     use_x11().then(|| {
-        Box::new(|builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
-            builder.with_x11();
-        }) as eframe::EventLoopBuilderHook
+        Box::new(
+            |builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
+                builder.with_x11();
+            },
+        ) as eframe::EventLoopBuilderHook
     })
 }
 
