@@ -119,6 +119,13 @@ pub struct App {
     float_save_due: Option<std::time::Instant>,
     /// Commands from keyboard shortcuts pressed in a panel's own window.
     viewport_cmds: Vec<Cmd>,
+    /// A dock panel being dragged by its title bar.
+    #[cfg(windows)]
+    dock_drag: Option<panels::DockDrag>,
+    /// The main window's area for the treemap and the docked panels (points), where a dragged
+    /// panel can dock.
+    #[cfg(windows)]
+    body_rect: egui::Rect,
     /// Windows whose backing surface has been made transparent, and at what size (see
     /// `backing`), and when that was last checked.
     #[cfg(windows)]
@@ -164,6 +171,10 @@ impl App {
             float_spawn: Default::default(),
             float_save_due: None,
             viewport_cmds: Vec::new(),
+            #[cfg(windows)]
+            dock_drag: None,
+            #[cfg(windows)]
+            body_rect: egui::Rect::NOTHING,
             #[cfg(windows)]
             cleared_windows: Default::default(),
             #[cfg(windows)]
@@ -1086,6 +1097,10 @@ impl eframe::App for App {
 
         self.toolbar(ui, &mut actions, &mut cmds);
         self.status_bar(ui, &mut cmds);
+        #[cfg(windows)]
+        {
+            self.body_rect = ui.available_rect_before_wrap();
+        }
         match (self.root.clone(), self.focus.clone()) {
             (Some(root), Some(focus)) => {
                 // The docked panels beside the treemap, which gets what is left.
@@ -1106,7 +1121,11 @@ impl eframe::App for App {
                         &mut actions,
                     );
                 });
-                let backdrop = blur.map(|r| self.treemap.backdrop(&ctx, r));
+                // The frosted floating panels need the app to move their windows (Windows only),
+                // or the blur would lag behind a window being dragged.
+                let backdrop = blur
+                    .filter(|_| cfg!(windows))
+                    .map(|r| self.treemap.backdrop(&ctx, r));
                 self.floating_panels(&ctx, Some((&root, &focus)), backdrop.as_ref(), &mut actions);
             }
             _ => {
@@ -1116,6 +1135,8 @@ impl eframe::App for App {
                 self.floating_panels(&ctx, None, None, &mut actions);
             }
         }
+        #[cfg(windows)]
+        self.follow_dock_drag(&ctx);
         cmds.append(&mut self.viewport_cmds);
 
         // Save moved or resized panel windows a second after they change.

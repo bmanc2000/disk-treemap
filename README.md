@@ -32,9 +32,13 @@ disk-treemap.exe [PATH] [--threads N]
 - The Explorer (folder tree) is docked on the left of the treemap and the details panel on the
   right; drag the Explorer's edge to resize it. **Ctrl+B** shows or hides the Explorer,
   **Ctrl+I** the details panel and **Ctrl+\\** both, from the **View** menu or the toolbar too.
-- Each panel's title bar has a button to float it in a window of its own (or double-click the
-  title), which you can put anywhere, on another monitor say. That window's button docks it again,
-  and closing the window hides the panel. **View › Dock all panels** docks them all.
+- Drag a panel by its title bar to float it in a window of its own, which you can put anywhere,
+  on another monitor say. Drag it back near its side of the main window: the place it will dock
+  lights up, and letting go docks it. The title bar's float/dock button (or a double-click on the
+  title) does the same, and its close button hides the panel. **View › Dock all panels** docks them
+  all. Where a floating panel is over the main window, its background is the treemap behind it,
+  frosted. (On Linux, a floating panel moves with its window's title bar, has no frosting and docks
+  with its button.)
 - On Windows, **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
   in **Settings › Window opacity**. The app draws with Direct3D 12 for this (set
   `WGPU_BACKEND=vulkan` to use Vulkan instead, without see-through).
