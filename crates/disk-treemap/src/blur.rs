@@ -24,7 +24,7 @@ const SLOTS: u64 = 8;
 
 /// Bytes per tile instance: a rectangle (4 × f32, points) and an sRGB colour (4 × u8).
 pub const INSTANCE_BYTES: usize = 20;
-const PANEL_UNIFORM_BYTES: u64 = 32;
+const PANEL_UNIFORM_BYTES: u64 = 48;
 
 /// The treemap as plain rectangles, ready to upload. Rebuilt when the layout or theme changes.
 #[derive(Default)]
@@ -58,8 +58,11 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// A shape that paints the blurred treemap inside `rect`, with rounded corners.
-    pub fn shape(&self, rect: Rect, corner: f32, slot: u32) -> Shape {
+    /// A shape that paints the blurred treemap inside `rect`, with rounded corners, tinted with
+    /// `tint` (the panel's own translucent fill, which is then left out of the frame). Blending
+    /// the two before the window's opacity is applied keeps a see-through window exactly that
+    /// see-through behind the panels.
+    pub fn shape(&self, rect: Rect, corner: f32, slot: u32, tint: egui::Color32) -> Shape {
         Shape::Callback(egui_wgpu::Callback::new_paint_callback(
             rect,
             PanelCallback {
@@ -67,13 +70,16 @@ impl Backdrop {
                 rect,
                 corner,
                 slot,
+                tint,
+                opacity: crate::style::window_opacity(),
             },
         ))
     }
 }
 
 /// Show `frame` with a blurred background when `backdrop` is given. The frame's shadow is drawn
-/// first, then the blur, then the frame's own (semi-transparent) fill, stroke and contents.
+/// first, then the blur tinted with the frame's own (semi-transparent) fill, then its stroke and
+/// contents.
 pub fn glass<R>(
     ui: &mut Ui,
     mut frame: Frame,
@@ -85,14 +91,17 @@ pub fn glass<R>(
         return frame.show(ui, add_contents);
     };
     let shadow = std::mem::replace(&mut frame.shadow, Shadow::NONE);
+    let tint = std::mem::replace(&mut frame.fill, egui::Color32::TRANSPARENT);
     let shadow_idx = ui.painter().add(Shape::Noop);
     let blur_idx = ui.painter().add(Shape::Noop);
     let r = frame.show(ui, add_contents);
     let rect = r.response.rect;
     ui.painter()
         .set(shadow_idx, shadow.as_shape(rect, frame.corner_radius));
-    ui.painter()
-        .set(blur_idx, b.shape(rect, frame.corner_radius.nw as f32, slot));
+    ui.painter().set(
+        blur_idx,
+        b.shape(rect, frame.corner_radius.nw as f32, slot, tint),
+    );
     r
 }
 
@@ -101,6 +110,10 @@ struct PanelCallback {
     rect: Rect,
     corner: f32,
     slot: u32,
+    /// The panel's fill, blended over the blur.
+    tint: egui::Color32,
+    /// The window's opacity over the desktop.
+    opacity: f32,
 }
 
 impl CallbackTrait for PanelCallback {
@@ -121,16 +134,21 @@ impl CallbackTrait for PanelCallback {
         }
         let ppp = screen.pixels_per_point;
         let r = self.rect;
-        let data = f32_bytes(&[
-            r.min.x * ppp,
-            r.min.y * ppp,
-            r.max.x * ppp,
-            r.max.y * ppp,
-            screen.size_in_pixels[0] as f32,
-            screen.size_in_pixels[1] as f32,
-            self.corner * ppp,
-            if gpu.linear_output { 1.0 } else { 0.0 },
-        ]);
+        let data = f32_bytes(
+            &[
+                r.min.x * ppp,
+                r.min.y * ppp,
+                r.max.x * ppp,
+                r.max.y * ppp,
+                screen.size_in_pixels[0] as f32,
+                screen.size_in_pixels[1] as f32,
+                self.corner * ppp,
+                if gpu.linear_output { 1.0 } else { 0.0 },
+            ]
+            .into_iter()
+            .chain(self.tint.to_normalized_gamma_f32())
+            .collect::<Vec<_>>(),
+        );
         queue.write_buffer(
             &gpu.panel_uniform,
             self.slot.min(SLOTS as u32 - 1) as u64 * gpu.slot_stride,
@@ -151,6 +169,48 @@ impl CallbackTrait for PanelCallback {
         let offset = self.slot.min(SLOTS as u32 - 1) * gpu.slot_stride as u32;
         pass.set_pipeline(&gpu.panel_pipeline);
         pass.set_bind_group(0, &gpu.panel_group, &[offset]);
+        pass.set_blend_constant(opacity_color(self.opacity));
+        pass.draw(0..3, 0..1);
+    }
+}
+
+fn opacity_color(a: f32) -> wgpu::Color {
+    let a = a.clamp(0.0, 1.0) as f64;
+    wgpu::Color {
+        r: a,
+        g: a,
+        b: a,
+        a,
+    }
+}
+
+/// A shape that multiplies everything painted so far inside `rect` by `opacity`, colour and
+/// alpha alike: on a see-through window, that makes the treemap uniformly translucent however
+/// many tiles overlap. Needs the wgpu renderer ([`GpuBlur::install`]).
+pub fn fade(rect: Rect, opacity: f32) -> Shape {
+    Shape::Callback(egui_wgpu::Callback::new_paint_callback(
+        rect,
+        FadeCallback { opacity },
+    ))
+}
+
+struct FadeCallback {
+    opacity: f32,
+}
+
+impl CallbackTrait for FadeCallback {
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+    ) {
+        let Some(gpu) = resources.get::<GpuBlur>() else {
+            return;
+        };
+        // egui sets the viewport to the callback's rect, which the triangle covers.
+        pass.set_pipeline(&gpu.fade_pipeline);
+        pass.set_blend_constant(opacity_color(self.opacity));
         pass.draw(0..3, 0..1);
     }
 }
@@ -167,6 +227,7 @@ pub struct GpuBlur {
     blur_layout: wgpu::BindGroupLayout,
     blur_uniforms: [wgpu::Buffer; 2],
     panel_pipeline: wgpu::RenderPipeline,
+    fade_pipeline: wgpu::RenderPipeline,
     panel_layout: wgpu::BindGroupLayout,
     panel_uniform: wgpu::Buffer,
     // Size-dependent: the two ping-pong textures and the bind groups that read them.
@@ -246,7 +307,7 @@ impl GpuBlur {
         let tile_pipeline = pipeline(
             device,
             "dtm_blur_tiles",
-            &tile_layout,
+            Some(&tile_layout),
             &tiles_wgsl,
             &[Some(wgpu::VertexBufferLayout {
                 array_stride: INSTANCE_BYTES as u64,
@@ -263,7 +324,7 @@ impl GpuBlur {
         let blur_pipeline = pipeline(
             device,
             "dtm_blur_pass",
-            &blur_layout,
+            Some(&blur_layout),
             &blur_wgsl,
             &[],
             wgpu::PrimitiveTopology::TriangleList,
@@ -271,17 +332,48 @@ impl GpuBlur {
             None,
         );
 
-        // Panels: draw the blurred texture into egui's render pass, premultiplied like egui.
+        // Panels: draw the blurred texture into egui's render pass, premultiplied like egui. The
+        // blend constant is the window's opacity: the blurred copy covers what is under it in
+        // proportion to the panel's coverage, but is itself only that opaque, so a see-through
+        // window stays see-through behind the panels.
+        let constant_over = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Constant,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
         let panel_layout = texture_layout(device, "dtm_blur_panel_layout", true);
         let panel_pipeline = pipeline(
             device,
             "dtm_blur_panel",
-            &panel_layout,
+            Some(&panel_layout),
             &panel_wgsl,
             &[],
             wgpu::PrimitiveTopology::TriangleList,
             target,
-            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            Some(wgpu::BlendState {
+                color: constant_over,
+                alpha: constant_over,
+            }),
+        );
+
+        // Fade: multiplies what is already drawn (colour and alpha) by the blend constant.
+        let fade_scale = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::Constant,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let fade_pipeline = pipeline(
+            device,
+            "dtm_fade",
+            None,
+            &shader("dtm_fade", FADE_WGSL),
+            &[],
+            wgpu::PrimitiveTopology::TriangleList,
+            target,
+            Some(wgpu::BlendState {
+                color: fade_scale,
+                alpha: fade_scale,
+            }),
         );
 
         let size = [1, 1];
@@ -313,6 +405,7 @@ impl GpuBlur {
             blur_layout,
             blur_uniforms,
             panel_pipeline,
+            fade_pipeline,
             panel_layout,
             panel_uniform,
             size,
@@ -571,7 +664,7 @@ fn texture_layout(device: &wgpu::Device, label: &str, dynamic: bool) -> wgpu::Bi
 fn pipeline(
     device: &wgpu::Device,
     label: &str,
-    layout: &wgpu::BindGroupLayout,
+    layout: Option<&wgpu::BindGroupLayout>,
     module: &wgpu::ShaderModule,
     buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
     topology: wgpu::PrimitiveTopology,
@@ -580,7 +673,7 @@ fn pipeline(
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[Some(layout)],
+        bind_group_layouts: &layout.into_iter().map(Some).collect::<Vec<_>>(),
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -673,8 +766,22 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+const FADE_WGSL: &str = r#"
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((vi << 1u) & 2u);
+    let y = f32(vi & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+"#;
+
 const PANEL_WGSL: &str = r#"
-struct U { rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32 };
+struct U { rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32, tint: vec4<f32> };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
@@ -695,9 +802,15 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var c = textureSampleLevel(src, samp, pos.xy / u.screen, 0.0).rgb;
+    // The tint is premultiplied sRGB, like egui's colours.
+    var tint = u.tint.rgb;
     if (u.linear > 0.5) {
         c = to_linear(c);
+        if (u.tint.a > 0.0) {
+            tint = to_linear(tint / u.tint.a) * u.tint.a;
+        }
     }
+    c = c * (1.0 - u.tint.a) + tint;
     // Rounded-rectangle coverage, anti-aliased over one pixel.
     let center = (u.rect.xy + u.rect.zw) * 0.5;
     let half_size = (u.rect.zw - u.rect.xy) * 0.5;

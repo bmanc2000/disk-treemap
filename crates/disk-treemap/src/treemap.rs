@@ -6,7 +6,7 @@ use crate::{style, tree};
 use dtm_core::{format, DirNode};
 use dtm_layout::{hit_test, layout, NestedOptions, Rect as LRect, Tile, TileKind};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, StrokeKind,
+    self, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -122,6 +122,7 @@ impl TreemapView {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -129,6 +130,7 @@ impl TreemapView {
         finished: bool,
         selection: Option<&Selection>,
         backdrop_radius: Option<f32>,
+        gpu_fade: Option<f32>,
         actions: &mut Vec<Action>,
     ) {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
@@ -136,7 +138,21 @@ impl TreemapView {
         let v = ui.visuals().clone();
         self.update_scene(rect, &v);
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, v.extreme_bg_color);
+        // On a see-through window the tiles are painted solid and then faded together on the
+        // GPU (`gpu_fade`), so overlapping tiles don't add up to something more opaque. Labels
+        // and outlines go on top, solid. Without the GPU renderer each fill is translucent.
+        let gpu_fade = gpu_fade.filter(|a| *a < 1.0);
+        let fill = |c: Color32| {
+            if gpu_fade.is_some() {
+                c
+            } else {
+                style::see_through(c)
+            }
+        };
+        painter.rect_filled(rect, 0.0, fill(v.extreme_bg_color));
+        let fills_idx = painter.add(Shape::Noop);
+        let fade_idx = painter.add(Shape::Noop);
+        let mut fills = Vec::with_capacity(self.tiles.len());
 
         let label_font = FontId::proportional(11.5);
         let header_font = FontId::proportional(12.0);
@@ -151,7 +167,11 @@ impl TreemapView {
             match &t.kind {
                 TileKind::Dir(_) => {
                     let radius = if t.header > 0.0 { 5.0 } else { 3.0 };
-                    painter.rect_filled(pr, corner(pr, radius), tile_fill(&v, t));
+                    fills.push(Shape::rect_filled(
+                        pr,
+                        corner(pr, radius),
+                        fill(tile_fill(&v, t)),
+                    ));
                     if t.header > 0.0 && pr.width() > 30.0 {
                         let hr = Rect::from_min_size(
                             pr.min,
@@ -176,7 +196,11 @@ impl TreemapView {
                     }
                 }
                 TileKind::File(cat) => {
-                    painter.rect_filled(pr, corner(pr, 3.0), tile_fill(&v, t));
+                    fills.push(Shape::rect_filled(
+                        pr,
+                        corner(pr, 3.0),
+                        fill(tile_fill(&v, t)),
+                    ));
                     if labelled && pr.width() > 40.0 && pr.height() > 15.0 {
                         let ink = style::category_text(&v, *cat);
                         let clip = painter.with_clip_rect(pr.shrink(2.0));
@@ -205,7 +229,11 @@ impl TreemapView {
                         Some(_) => style::ink_on(tile_fill(&v, t)),
                         None => v.weak_text_color(),
                     };
-                    painter.rect_filled(pr, corner(pr, 3.0), tile_fill(&v, t));
+                    fills.push(Shape::rect_filled(
+                        pr,
+                        corner(pr, 3.0),
+                        fill(tile_fill(&v, t)),
+                    ));
                     if labelled && pr.width() > 70.0 && pr.height() > 16.0 {
                         painter.with_clip_rect(pr.shrink(2.0)).text(
                             pr.center(),
@@ -217,6 +245,10 @@ impl TreemapView {
                     }
                 }
             }
+        }
+        painter.set(fills_idx, Shape::Vec(fills));
+        if let Some(a) = gpu_fade {
+            painter.set(fade_idx, crate::blur::fade(rect, a));
         }
         // Labelled folders (the top levels) get a faint outline, so the groups stay readable.
         for t in self.tiles.iter().skip(1).filter(|t| t.header > 0.0) {
@@ -446,16 +478,15 @@ fn tooltip(
         }
         .as_shape(r, 8.0),
     );
-    if let Some(b) = backdrop {
-        painter.add(b.shape(r, 8.0, SLOT_TOOLTIP));
-    }
-    painter.rect(
-        r,
-        8.0,
-        style::glass_fill(&v),
-        style::glass_stroke(&v),
-        StrokeKind::Inside,
-    );
+    // With a backdrop, the tint is blended into it (see `Backdrop::shape`).
+    let fill = match backdrop {
+        Some(b) => {
+            painter.add(b.shape(r, 8.0, SLOT_TOOLTIP, style::glass_fill(&v)));
+            Color32::TRANSPARENT
+        }
+        None => style::glass_fill(&v),
+    };
+    painter.rect(r, 8.0, fill, style::glass_stroke(&v), StrokeKind::Inside);
     let title_h = title.size().y;
     painter.galley(r.min + pad, title, v.strong_text_color());
     painter.galley(

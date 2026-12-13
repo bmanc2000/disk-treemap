@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod backing;
 mod blur;
 mod breakdown;
 mod drives;
@@ -13,6 +14,7 @@ mod style;
 mod tree;
 mod treemap;
 
+use eframe::egui_wgpu::{self, wgpu};
 use std::path::PathBuf;
 
 #[derive(Debug, Default)]
@@ -39,13 +41,37 @@ fn parse_args() -> Args {
     args
 }
 
+/// Use Direct3D 12, presenting through DirectComposition: that is what lets a see-through window
+/// blend with the desktop pixel by pixel (Vulkan on Windows composites the window over an opaque
+/// surface). See also `backing`. `WGPU_BACKEND` and `WGPU_DX12_PRESENTATION_SYSTEM` still
+/// override this.
+fn wgpu_setup() -> egui_wgpu::WgpuSetupCreateNew {
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    let desc = &mut setup.instance_descriptor;
+    let env = |k| std::env::var_os(k).is_some();
+    if !env("WGPU_BACKEND") {
+        desc.backends = wgpu::Backends::DX12;
+    }
+    if !env("WGPU_DX12_PRESENTATION_SYSTEM") {
+        desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    setup
+}
+
 fn main() -> eframe::Result {
     let args = parse_args();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 760.0])
             .with_min_inner_size([640.0, 400.0])
-            .with_title("Disk Treemap"),
+            .with_title("Disk Treemap")
+            // So it can let the desktop show through (View › See-through window). While that is
+            // off, everything is painted opaque.
+            .with_transparent(true),
+        wgpu_options: egui_wgpu::WgpuConfiguration {
+            wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(wgpu_setup()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     eframe::run_native(

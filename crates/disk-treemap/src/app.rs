@@ -25,6 +25,8 @@ const SC_SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, 
 const SC_TREE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
 const SC_DETAILS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 const SC_PANELS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
+const SC_SEE_THROUGH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
+const SC_DOCK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
 
 /// Identity of a directory node, stable for the lifetime of a scan.
 pub fn key(n: &Arc<DirNode>) -> usize {
@@ -79,6 +81,8 @@ pub enum Action {
 /// Menu, toolbar and keyboard commands.
 enum Cmd {
     OpenFolder,
+    ToggleSeeThrough,
+    ToggleDock,
     Scan(PathBuf),
     Rescan,
     Cancel,
@@ -117,6 +121,11 @@ pub struct App {
     viewport_cmds: Vec<Cmd>,
     /// Where a panel being dragged was grabbed, relative to its top-left corner.
     drag_grab: Option<egui::Vec2>,
+    /// Windows whose backing surface has been made transparent, and at what size (see
+    /// `backing`), and when that was last checked.
+    cleared_windows: std::collections::HashMap<isize, (i32, i32)>,
+    cleared_at: Option<std::time::Instant>,
+
     reveal_in_tree: bool,
     threads_dirty: bool,
     /// After a rescan, re-focus this folder once the scan has found it.
@@ -156,6 +165,9 @@ impl App {
             float_save_due: None,
             viewport_cmds: Vec::new(),
             drag_grab: None,
+            cleared_windows: Default::default(),
+            cleared_at: None,
+
             reveal_in_tree: false,
             threads_dirty: false,
             pending_focus: None,
@@ -353,6 +365,14 @@ impl App {
                 self.dock_all();
                 self.settings.save();
             }
+            Cmd::ToggleSeeThrough => {
+                self.settings.see_through = !self.settings.see_through;
+                self.settings.save();
+            }
+            Cmd::ToggleDock => {
+                self.settings.dock_panels = !self.settings.dock_panels;
+                self.settings.save();
+            }
             Cmd::TogglePanels => {
                 let show = !(self.settings.show_tree || self.settings.show_details);
                 self.settings.show_tree = show;
@@ -388,6 +408,12 @@ impl App {
             }
             if i.consume_shortcut(&SC_PANELS) {
                 cmds.push(Cmd::TogglePanels);
+            }
+            if i.consume_shortcut(&SC_SEE_THROUGH) {
+                cmds.push(Cmd::ToggleSeeThrough);
+            }
+            if i.consume_shortcut(&SC_DOCK) {
+                cmds.push(Cmd::ToggleDock);
             }
         });
     }
@@ -490,11 +516,35 @@ impl App {
                         egui::Button::new("Reset panel positions"),
                     )
                     .on_hover_text(
-                        "Panels can be dragged by their background, or out of the window into                          windows of their own. This puts them all back.",
+                        "Panels can be dragged by their background, or out of the window into \
+                         windows of their own. This puts them all back.",
                     )
                     .clicked()
                 {
                     cmds.push(Cmd::ResetPanels);
+                }
+                ui.separator();
+                for (label, on, sc, cmd) in [
+                    (
+                        "Dock panels to the edges",
+                        self.settings.dock_panels,
+                        &SC_DOCK,
+                        Cmd::ToggleDock,
+                    ),
+                    (
+                        "See-through window",
+                        self.settings.see_through,
+                        &SC_SEE_THROUGH,
+                        Cmd::ToggleSeeThrough,
+                    ),
+                ] {
+                    let sc = ui.ctx().format_shortcut(sc);
+                    if ui
+                        .add(egui::Button::new(label).selected(on).shortcut_text(sc))
+                        .clicked()
+                    {
+                        cmds.push(cmd);
+                    }
                 }
                 ui.separator();
                 let label = format!("Unreadable items ({})", format::count(errors));
@@ -809,6 +859,31 @@ impl App {
                         self.settings.save();
                     }
                     ui.end_row();
+                    ui.label("See-through window");
+                    if ui
+                        .checkbox(&mut self.settings.see_through, "")
+                        .on_hover_text("Let the desktop show through the window.")
+                        .changed()
+                    {
+                        self.settings.save();
+                    }
+                    ui.end_row();
+                    ui.label("Window opacity");
+                    let r = ui
+                        .add_enabled(
+                            self.settings.see_through,
+                            egui::Slider::new(&mut self.settings.window_opacity, 0.3..=1.0)
+                                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                                .custom_parser(|s| {
+                                    s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
+                                }),
+                        )
+                        .on_hover_text("How solid the window is over the desktop.")
+                        .on_disabled_hover_text("Turn on See-through window first.");
+                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                        self.settings.save();
+                    }
+                    ui.end_row();
                 });
                 match &self.renderer {
                     Some(name) => ui.weak(format!("Drawing with {name}.")),
@@ -925,6 +1000,14 @@ fn open_in_explorer(p: &Path) {
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.settings.see_through {
+            [0.0; 4]
+        } else {
+            visuals.panel_fill.to_normalized_gamma_f32()
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if self.scanning() {
@@ -932,6 +1015,11 @@ impl eframe::App for App {
         }
         self.resolve_pending_focus();
         style::set_panel_opacity(self.settings.panel_opacity);
+        style::set_window_opacity(if self.settings.see_through {
+            self.settings.window_opacity
+        } else {
+            1.0
+        });
         style::set_tile_colors(style::TileColors::from_key(&self.settings.tile_colors));
         let title = match &self.root {
             Some(r) => format!("{} — Disk Treemap", r.path().display()),
@@ -942,18 +1030,57 @@ impl eframe::App for App {
             self.title = title;
         }
 
+        // See-through: make the surface Windows puts under each window transparent once the
+        // window is visible, and again after it is resized. Windows are shown after their first
+        // frame and the panels' windows open later, so keep checking until each has been done.
+        if self.settings.see_through {
+            const EVERY: Duration = Duration::from_millis(200);
+            let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
+            if since >= EVERY {
+                let visible = crate::backing::clear_windows(&mut self.cleared_windows);
+                self.cleared_at = Some(std::time::Instant::now());
+                // The main window, and the panels' windows that are open.
+                let f = self.settings.floating;
+                let windows = 1 + [
+                    f.command_bar.is_some(),
+                    f.explorer.is_some() && self.settings.show_tree,
+                    f.details.is_some() && self.settings.show_details,
+                    f.status.is_some(),
+                ]
+                .iter()
+                .filter(|open| **open)
+                .count();
+                if visible < windows {
+                    ctx.request_repaint_after(EVERY);
+                }
+            } else {
+                // Too soon to look again (say, mid-resize): come back when it's time.
+                ctx.request_repaint_after(EVERY - since);
+            }
+        }
+
         let mut actions = Vec::new();
         let mut cmds = Vec::new();
         self.shortcuts(&ctx, &mut cmds);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &mut cmds));
+        let fill = style::see_through(ui.visuals().panel_fill);
+        egui::Panel::top("menu")
+            .frame(egui::Frame::side_top_panel(ui.style()).fill(fill))
+            .show(ui, |ui| self.menu_bar(ui, &mut cmds));
 
         match (self.root.clone(), self.focus.clone()) {
             (Some(root), Some(focus)) => {
-                // The treemap fills the window; everything else floats over it.
+                // The treemap fills the window and the panels float over it, unless they are
+                // docked along the edges.
                 let finished = !self.scanning();
                 let blur =
                     Some(self.settings.panel_blur).filter(|r| *r > 0.0 && self.renderer.is_some());
+                let gpu_fade = (self.settings.see_through && self.renderer.is_some())
+                    .then_some(self.settings.window_opacity);
+                if self.settings.dock_panels {
+                    // Along the edges; the treemap gets what is left.
+                    self.edge_panels(ui, &root, &focus, &mut actions, &mut cmds);
+                }
                 let map = egui::CentralPanel::no_frame()
                     .show(ui, |ui| {
                         self.treemap.show(
@@ -962,6 +1089,7 @@ impl eframe::App for App {
                             finished,
                             self.selection.as_ref(),
                             blur,
+                            gpu_fade,
                             &mut actions,
                         );
                     })
@@ -979,7 +1107,9 @@ impl eframe::App for App {
                 );
             }
             _ => {
-                egui::CentralPanel::default().show(ui, |ui| self.empty_state(ui, &mut cmds));
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::central_panel(ui.style()).fill(fill))
+                    .show(ui, |ui| self.empty_state(ui, &mut cmds));
                 self.floating_without_scan(&ctx, &mut cmds);
             }
         }

@@ -2,7 +2,8 @@
 //! panel and the status pill. Each can be hidden; see `Cmd::ToggleTree` and friends.
 
 use super::{
-    drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_TREE, SC_UP,
+    drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_DOCK, SC_OPEN, SC_PANELS,
+    SC_SEE_THROUGH, SC_TREE, SC_UP,
 };
 use crate::blur::{self, Backdrop};
 use crate::icons::{self, Icon};
@@ -22,6 +23,8 @@ const EDGE: f32 = 12.0;
 const BAR_H: f32 = 46.0;
 const DETAILS_W: f32 = 290.0;
 const TREE_MIN_W: f32 = 220.0;
+/// Narrowest the treemap gets beside panels docked along the edges.
+const MAP_MIN_W: f32 = 240.0;
 
 /// The panels that float over the treemap, or in windows of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,7 +113,8 @@ impl App {
             .with_title(format!("{} — Disk Treemap", kind.title()))
             .with_position([spawn[0], spawn[1]])
             .with_inner_size([spawn[2], spawn[3]])
-            .with_min_inner_size(kind.min_size());
+            .with_min_inner_size(kind.min_size())
+            .with_transparent(true);
         let mut add_contents = Some(add_contents);
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(("dtm-panel", kind.index())),
@@ -120,11 +124,14 @@ impl App {
                 let mut keys = Vec::new();
                 self.shortcuts(ui.ctx(), &mut keys);
                 self.viewport_cmds.extend(keys);
-                egui::CentralPanel::default().show(ui, |ui| {
-                    if let Some(add) = add_contents.take() {
-                        add(self, ui);
-                    }
-                });
+                let fill = style::see_through(ui.visuals().panel_fill);
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::central_panel(ui.style()).fill(fill))
+                    .show(ui, |ui| {
+                        if let Some(add) = add_contents.take() {
+                            add(self, ui);
+                        }
+                    });
                 let (close, inner, outer) = ui.ctx().input(|i| {
                     let v = i.viewport();
                     (v.close_requested(), v.inner_rect, v.outer_rect)
@@ -154,7 +161,7 @@ impl App {
         if self.floating_rect(PanelKind::CommandBar).is_some() {
             self.floating_panel(ctx, PanelKind::CommandBar, |app, ui| {
                 let crumbs_w = (ui.available_width() - 330.0).max(80.0);
-                app.command_bar_contents(ui, crumbs_w, None, &mut actions, cmds)
+                app.command_bar_contents(ui, crumbs_w, false, None, &mut actions, cmds)
             });
         }
         if !self.settings.show_tree {
@@ -173,7 +180,7 @@ impl App {
         }
         if self.floating_rect(PanelKind::Status).is_some() {
             self.floating_panel(ctx, PanelKind::Status, |app, ui| {
-                app.status_contents(ui, None, cmds);
+                app.status_contents(ui, false, None, cmds);
             });
         }
     }
@@ -190,14 +197,16 @@ impl App {
         cmds: &mut Vec<Cmd>,
     ) {
         let panels_top = map.top() + EDGE + BAR_H + 10.0;
+        // Docked along the edges, panels without a window of their own are in `edge_panels`.
+        let over = !self.settings.dock_panels;
 
         if self.floating_rect(PanelKind::CommandBar).is_some() {
             self.floating_panel(ctx, PanelKind::CommandBar, |app, ui| {
                 // Leave room for the buttons after the breadcrumb.
                 let crumbs_w = (ui.available_width() - 330.0).max(80.0);
-                app.command_bar_contents(ui, crumbs_w, None, actions, cmds)
+                app.command_bar_contents(ui, crumbs_w, false, None, actions, cmds)
             });
-        } else {
+        } else if over {
             self.command_bar(ctx, map, backdrop, actions, cmds);
         }
 
@@ -213,9 +222,9 @@ impl App {
             if self.floating_rect(PanelKind::Explorer).is_some() {
                 let reveal = std::mem::take(&mut self.reveal_in_tree);
                 self.floating_panel(ctx, PanelKind::Explorer, |app, ui| {
-                    app.explorer_contents(ui, root, reveal, false, actions);
+                    app.explorer_contents(ui, root, reveal, false, false, actions);
                 });
-            } else {
+            } else if over {
                 self.explorer_panel(ctx, map, panels_top, root, backdrop, actions);
             }
         }
@@ -231,7 +240,7 @@ impl App {
                         ui.weak("Nothing is selected.");
                     }
                 });
-            } else if let Some(sel) = sel {
+            } else if let Some(sel) = sel.filter(|_| over) {
                 let place = Placement {
                     default: egui::pos2(map.right() - EDGE - DETAILS_W, panels_top),
                     bounds: Rect::from_min_max(
@@ -267,10 +276,120 @@ impl App {
 
         if self.floating_rect(PanelKind::Status).is_some() {
             self.floating_panel(ctx, PanelKind::Status, |app, ui| {
-                app.status_contents(ui, None, cmds);
+                app.status_contents(ui, false, None, cmds);
             });
-        } else {
+        } else if over {
             self.status_pill(ctx, map, backdrop, cmds);
+        }
+    }
+
+    /// The panels docked along the window's edges (those without windows of their own): the
+    /// command bar at the top, the status at the bottom, the Explorer on the left and the
+    /// details on the right. Call before the treemap's central panel.
+    pub(super) fn edge_panels(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Arc<DirNode>,
+        focus: &Arc<DirNode>,
+        actions: &mut Vec<Action>,
+        cmds: &mut Vec<Cmd>,
+    ) {
+        let ctx = ui.ctx().clone();
+        let fill = style::see_through(ui.visuals().panel_fill);
+        let frame = egui::Frame::side_top_panel(ui.style())
+            .fill(fill)
+            .inner_margin(Margin::symmetric(8, 6));
+
+        if self.floating_rect(PanelKind::CommandBar).is_none() {
+            let mut pop = false;
+            let r = egui::Panel::top("edge-commands")
+                .frame(frame)
+                .show(ui, |ui| {
+                    let crumbs_w = (ui.available_width() - 360.0).max(80.0);
+                    self.command_bar_contents(ui, crumbs_w, false, Some(&mut pop), actions, cmds);
+                })
+                .response;
+            if pop {
+                self.pop_out(&ctx, PanelKind::CommandBar, r.rect, None);
+            }
+        }
+
+        if self.scan.is_some() && self.floating_rect(PanelKind::Status).is_none() {
+            let mut pop = false;
+            let r = egui::Panel::bottom("edge-status")
+                .frame(frame)
+                .show(ui, |ui| {
+                    self.status_contents(ui, false, Some(&mut pop), cmds)
+                })
+                .response;
+            if pop {
+                self.pop_out(&ctx, PanelKind::Status, r.rect, None);
+            }
+        }
+
+        if self.settings.show_tree && self.floating_rect(PanelKind::Explorer).is_none() {
+            // Leave room for the docked details panel and some treemap, whatever the saved width.
+            let details_w =
+                if self.settings.show_details && self.floating_rect(PanelKind::Details).is_none() {
+                    DETAILS_W + 30.0
+                } else {
+                    0.0
+                };
+            let max_w = (ui.available_width() - details_w - MAP_MIN_W).max(TREE_MIN_W);
+            let reveal = std::mem::take(&mut self.reveal_in_tree);
+            let mut pop = false;
+            let r = egui::Panel::left("edge-explorer")
+                .frame(frame)
+                .resizable(true)
+                .default_size(self.settings.tree_width.min(max_w))
+                .size_range(TREE_MIN_W..=max_w)
+                .show(ui, |ui| {
+                    pop = self.explorer_contents(ui, root, reveal, false, true, actions);
+                })
+                .response;
+            if pop {
+                self.pop_out(&ctx, PanelKind::Explorer, r.rect, None);
+            } else {
+                // Keep the width it was dragged to, for next time.
+                let w = r.rect.width().round();
+                if (w - self.settings.tree_width).abs() >= 1.0
+                    && !ctx.input(|i| i.pointer.any_down())
+                {
+                    self.settings.tree_width = w;
+                    self.settings.save();
+                }
+            }
+        }
+
+        if self.settings.show_details && self.floating_rect(PanelKind::Details).is_none() {
+            let finished = !self.scanning();
+            let totals = self.breakdown.get(focus, finished, &ctx);
+            let sel = self.selection.clone();
+            let mut pop = false;
+            let r = egui::Panel::right("edge-details")
+                .frame(frame.inner_margin(12.0))
+                .exact_size(DETAILS_W)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Details").strong());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            pop = pop_out_button(ui);
+                        });
+                    });
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("edge-details-scroll")
+                        .show(ui, |ui| match &sel {
+                            Some(sel) => details(ui, sel, focus, totals.as_deref(), actions),
+                            None => {
+                                ui.weak("Nothing is selected.");
+                            }
+                        });
+                })
+                .response;
+            if pop {
+                self.pop_out(&ctx, PanelKind::Details, r.rect, None);
+            }
         }
     }
 
@@ -302,7 +421,7 @@ impl App {
                     .corner_radius(14.0)
                     .inner_margin(Margin::symmetric(6, 6));
                 blur::glass(ui, frame, blur::SLOT_COMMAND_BAR, backdrop, |ui| {
-                    self.command_bar_contents(ui, crumbs_w, Some(&mut pop), actions, cmds);
+                    self.command_bar_contents(ui, crumbs_w, true, Some(&mut pop), actions, cmds);
                 });
             })
             .response;
@@ -315,11 +434,13 @@ impl App {
         }
     }
 
-    /// The command bar's buttons. `pop`, when docked, is set if "own window" was clicked.
+    /// The command bar's buttons, after a drag grip if `grip`. `pop`, if given, gets an "own
+    /// window" button and is set when it is clicked.
     fn command_bar_contents(
         &mut self,
         ui: &mut egui::Ui,
         crumbs_w: f32,
+        grip: bool,
         pop: Option<&mut bool>,
         actions: &mut Vec<Action>,
         cmds: &mut Vec<Cmd>,
@@ -330,8 +451,8 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding = egui::vec2(8.0, 6.0);
-            if pop.is_some() {
-                grip(ui);
+            if grip {
+                self::grip(ui);
             }
             self.drive_picker(ui, cmds);
             ui.separator();
@@ -380,6 +501,24 @@ impl App {
                 ));
             if r.clicked() {
                 cmds.push(Cmd::ToggleDetails);
+            }
+            ui.separator();
+            let r = icons::button(ui, Icon::Dock, self.settings.dock_panels, true).on_hover_text(
+                format!(
+                    "Dock the panels along the window's edges ({})",
+                    ctx.format_shortcut(&SC_DOCK)
+                ),
+            );
+            if r.clicked() {
+                cmds.push(Cmd::ToggleDock);
+            }
+            let r = icons::button(ui, Icon::SeeThrough, self.settings.see_through, true)
+                .on_hover_text(format!(
+                    "Let the desktop show through the window ({})\nHow much: Settings",
+                    ctx.format_shortcut(&SC_SEE_THROUGH)
+                ));
+            if r.clicked() {
+                cmds.push(Cmd::ToggleSeeThrough);
             }
             if let Some(pop) = pop {
                 *pop |= pop_out_button(ui);
@@ -499,7 +638,7 @@ impl App {
                 blur::glass(ui, frame, blur::SLOT_EXPLORER, backdrop, |ui| {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
-                    pop = self.explorer_contents(ui, root, reveal, true, actions);
+                    pop = self.explorer_contents(ui, root, reveal, true, true, actions);
                 });
                 // Drag the right edge to resize.
                 let handle = Rect::from_min_max(
@@ -532,25 +671,27 @@ impl App {
         }
     }
 
-    /// The Explorer's header and folder tree. Returns true if "own window" was clicked.
+    /// The Explorer's header and folder tree, with a drag grip if `grip` and an "own window"
+    /// button if `pop_button`. Returns true if that button was clicked.
     fn explorer_contents(
         &mut self,
         ui: &mut egui::Ui,
         root: &Arc<DirNode>,
         reveal: bool,
-        docked: bool,
+        grip: bool,
+        pop_button: bool,
         actions: &mut Vec<Action>,
     ) -> bool {
         let mut pop = false;
         ui.horizontal(|ui| {
-            if docked {
-                grip(ui);
+            if grip {
+                self::grip(ui);
             } else {
                 ui.add_space(6.0);
             }
             ui.label(RichText::new("Explorer").strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if docked {
+                if pop_button {
                     pop = pop_out_button(ui);
                 }
                 ui.add_space(6.0);
@@ -596,7 +737,7 @@ impl App {
             .show(ctx, |ui| {
                 let frame = style::glass_frame(ui.visuals()).inner_margin(Margin::symmetric(12, 6));
                 blur::glass(ui, frame, blur::SLOT_STATUS, backdrop, |ui| {
-                    self.status_contents(ui, Some(&mut pop), cmds);
+                    self.status_contents(ui, true, Some(&mut pop), cmds);
                 });
             })
             .response;
@@ -607,17 +748,23 @@ impl App {
         }
     }
 
-    /// Scan state, totals and the unreadable-items button. `pop`, when docked, is set if "own
-    /// window" was clicked.
-    fn status_contents(&self, ui: &mut egui::Ui, pop: Option<&mut bool>, cmds: &mut Vec<Cmd>) {
+    /// Scan state, totals and the unreadable-items button, after a drag grip if `grip`. `pop`, if
+    /// given, gets an "own window" button and is set when it is clicked.
+    fn status_contents(
+        &self,
+        ui: &mut egui::Ui,
+        grip: bool,
+        pop: Option<&mut bool>,
+        cmds: &mut Vec<Cmd>,
+    ) {
         let (Some(scan), Some(root)) = (&self.scan, &self.root) else {
             ui.weak("Nothing scanned yet.");
             return;
         };
         let p = scan.progress();
         ui.horizontal(|ui| {
-            if pop.is_some() {
-                grip(ui);
+            if grip {
+                self::grip(ui);
             }
             let secs = p.elapsed.as_secs_f32();
             let state = if !p.finished {

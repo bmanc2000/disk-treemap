@@ -15,6 +15,24 @@ fn panel_alpha() -> u8 {
     (f32::from_bits(PANEL_OPACITY.load(Ordering::Relaxed)) * 255.0).round() as u8
 }
 
+/// Opacity of the window over the desktop (an f32 stored as bits): 1.0 unless the window is set
+/// to let the desktop show through.
+static WINDOW_OPACITY: AtomicU32 = AtomicU32::new(0x3F80_0000); // 1.0
+
+pub fn set_window_opacity(opacity: f32) {
+    WINDOW_OPACITY.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn window_opacity() -> f32 {
+    f32::from_bits(WINDOW_OPACITY.load(Ordering::Relaxed))
+}
+
+/// `c` as painted on the window's own background (the treemap, the menu bar), which lets the
+/// desktop show through when the window is see-through.
+pub fn see_through(c: Color32) -> Color32 {
+    c.gamma_multiply(window_opacity())
+}
+
 /// Folder icon colour, and the dark ink drawn on it.
 pub const FOLDER: Color32 = Color32::from_rgb(0xEF, 0x9F, 0x27);
 pub const FOLDER_INK: Color32 = Color32::from_rgb(0x41, 0x24, 0x02);
