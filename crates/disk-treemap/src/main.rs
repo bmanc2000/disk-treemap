@@ -45,7 +45,10 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 760.0])
             .with_min_inner_size([640.0, 400.0])
-            .with_title("Disk Treemap"),
+            .with_title("Disk Treemap")
+            // So it can let the desktop show through (View › See-through window). While that is
+            // off, everything is painted opaque.
+            .with_transparent(true),
         ..Default::default()
     };
     eframe::run_native(

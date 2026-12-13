@@ -26,6 +26,11 @@ disk-treemap.exe [PATH] [--threads N]
 - Drag a panel past the edge of the window, or click its pop-out button, to give it a window of
   its own that you can place anywhere (on another monitor, say). Close that window to dock the
   panel again; **View › Reset panel positions** docks all of them.
+- **Ctrl+D** (or the dock button on the command bar) docks the panels along the window's edges
+  instead, beside the treemap rather than over it: the command bar at the top, the Explorer on
+  the left, details on the right and the status at the bottom. Drag the Explorer's edge to resize it.
+- **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
+  in **Settings › Window opacity**.
 - The theme (light, dark or follow Windows), the tile colours (Vivid, Classic, Deep or
   Colour-blind safe), the panels' opacity and the blur behind them are in
   **Settings** (Ctrl+,). Blur needs the GPU renderer; Settings shows which graphics adapter is used.

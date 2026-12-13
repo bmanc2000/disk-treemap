@@ -32,6 +32,12 @@ pub struct Settings {
     pub panel_offsets: PanelOffsets,
     /// Panels moved out of the main window into windows of their own.
     pub floating: FloatingPanels,
+    /// The window lets the desktop show through.
+    pub see_through: bool,
+    /// How opaque the window is while it lets the desktop show through, 0.3 to 1.0.
+    pub window_opacity: f32,
+    /// Panels sit along the window's edges, beside the treemap, instead of floating over it.
+    pub dock_panels: bool,
 }
 
 /// The screen rectangle ([x, y, width, height], points) of each panel that has a window of its
@@ -71,6 +77,9 @@ impl Default for Settings {
             tile_colors: "vivid".into(),
             panel_offsets: PanelOffsets::default(),
             floating: FloatingPanels::default(),
+            see_through: false,
+            window_opacity: 0.8,
+            dock_panels: false,
         }
     }
 }
@@ -89,6 +98,7 @@ impl Settings {
         s.preview_threads = s.preview_threads.clamp(1, dtm_core::max_threads());
         s.panel_opacity = s.panel_opacity.clamp(0.5, 1.0);
         s.panel_blur = s.panel_blur.clamp(0.0, 40.0);
+        s.window_opacity = s.window_opacity.clamp(0.3, 1.0);
         s
     }
 

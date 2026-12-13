@@ -30,7 +30,7 @@ pub struct TreemapView {
     /// The tiles as plain rectangles for the panels' blurred backgrounds, and what it was built
     /// from: (layout_gen, dark mode, tile colours).
     scene: Arc<Scene>,
-    scene_key: Option<(u64, bool, style::TileColors)>,
+    scene_key: Option<(u64, bool, style::TileColors, u32)>,
 }
 
 impl TreemapView {
@@ -136,7 +136,7 @@ impl TreemapView {
         let v = ui.visuals().clone();
         self.update_scene(rect, &v);
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, v.extreme_bg_color);
+        painter.rect_filled(rect, 0.0, style::see_through(v.extreme_bg_color));
 
         let label_font = FontId::proportional(11.5);
         let header_font = FontId::proportional(12.0);
@@ -151,7 +151,11 @@ impl TreemapView {
             match &t.kind {
                 TileKind::Dir(_) => {
                     let radius = if t.header > 0.0 { 5.0 } else { 3.0 };
-                    painter.rect_filled(pr, corner(pr, radius), tile_fill(&v, t));
+                    painter.rect_filled(
+                        pr,
+                        corner(pr, radius),
+                        style::see_through(tile_fill(&v, t)),
+                    );
                     if t.header > 0.0 && pr.width() > 30.0 {
                         let hr = Rect::from_min_size(
                             pr.min,
@@ -176,7 +180,7 @@ impl TreemapView {
                     }
                 }
                 TileKind::File(cat) => {
-                    painter.rect_filled(pr, corner(pr, 3.0), tile_fill(&v, t));
+                    painter.rect_filled(pr, corner(pr, 3.0), style::see_through(tile_fill(&v, t)));
                     if labelled && pr.width() > 40.0 && pr.height() > 15.0 {
                         let ink = style::category_text(&v, *cat);
                         let clip = painter.with_clip_rect(pr.shrink(2.0));
@@ -205,7 +209,7 @@ impl TreemapView {
                         Some(_) => style::ink_on(tile_fill(&v, t)),
                         None => v.weak_text_color(),
                     };
-                    painter.rect_filled(pr, corner(pr, 3.0), tile_fill(&v, t));
+                    painter.rect_filled(pr, corner(pr, 3.0), style::see_through(tile_fill(&v, t)));
                     if labelled && pr.width() > 70.0 && pr.height() > 16.0 {
                         painter.with_clip_rect(pr.shrink(2.0)).text(
                             pr.center(),
@@ -343,7 +347,12 @@ impl TreemapView {
     }
 
     fn update_scene(&mut self, rect: Rect, v: &egui::Visuals) {
-        let k = (self.layout_gen, v.dark_mode, style::tile_colors());
+        let k = (
+            self.layout_gen,
+            v.dark_mode,
+            style::tile_colors(),
+            style::window_opacity().to_bits(),
+        );
         if self.scene_key == Some(k) {
             return;
         }
@@ -352,11 +361,11 @@ impl TreemapView {
             version: self.scene.version + 1,
             instances: Vec::with_capacity(self.tiles.len() * crate::blur::INSTANCE_BYTES),
         };
-        scene.push(rect, v.extreme_bg_color);
+        scene.push(rect, style::see_through(v.extreme_bg_color));
         for t in self.tiles.iter().skip(1) {
             let r = to_rect(&t.rect);
             if r.width() >= 0.5 && r.height() >= 0.5 {
-                scene.push(inset(r), tile_fill(v, t));
+                scene.push(inset(r), style::see_through(tile_fill(v, t)));
             }
         }
         self.scene = Arc::new(scene);

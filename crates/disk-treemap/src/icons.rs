@@ -22,6 +22,10 @@ pub enum Icon {
     Grip,
     /// Two overlapping windows: "open in its own window".
     PopOut,
+    /// A window with glints: "let the desktop show through".
+    SeeThrough,
+    /// A window split into columns: "dock the panels along the edges".
+    Dock,
 }
 
 /// Paint `icon` centred in `rect`.
@@ -142,6 +146,16 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 (14.0, 10.0),
                 (10.0, 10.0),
             ]);
+        }
+        Icon::SeeThrough => {
+            frame(2.0, 3.0, 14.0, 13.0);
+            line(&[(5.0, 10.0), (9.0, 6.0)]);
+            line(&[(8.0, 11.0), (11.0, 8.0)]);
+        }
+        Icon::Dock => {
+            frame(2.0, 3.0, 14.0, 13.0);
+            line(&[(6.0, 3.0), (6.0, 13.0)]);
+            line(&[(10.5, 3.0), (10.5, 13.0)]);
         }
         Icon::Grip => {
             for (x, y) in [

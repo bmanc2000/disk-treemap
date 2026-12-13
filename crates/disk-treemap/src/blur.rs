@@ -492,7 +492,7 @@ fn begin<'e>(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 store: wgpu::StoreOp::Store,
             },
         })],
@@ -694,9 +694,11 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    var c = textureSampleLevel(src, samp, pos.xy / u.screen, 0.0).rgb;
-    if (u.linear > 0.5) {
-        c = to_linear(c);
+    // The backdrop is premultiplied; it is translucent when the window is see-through.
+    let s = textureSampleLevel(src, samp, pos.xy / u.screen, 0.0);
+    var c = s.rgb;
+    if (u.linear > 0.5 && s.a > 0.0) {
+        c = to_linear(c / s.a) * s.a;
     }
     // Rounded-rectangle coverage, anti-aliased over one pixel.
     let center = (u.rect.xy + u.rect.zw) * 0.5;
@@ -704,6 +706,6 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let q = abs(pos.xy - center) - half_size + vec2<f32>(u.radius);
     let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - u.radius;
     let cover = clamp(0.5 - d, 0.0, 1.0);
-    return vec4<f32>(c * cover, cover);
+    return vec4<f32>(c * cover, s.a * cover);
 }
 "#;
