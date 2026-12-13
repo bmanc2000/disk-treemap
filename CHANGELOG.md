@@ -6,6 +6,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 - Atlas layout: the treemap fills the window, with the Explorer, details panel, command bar and
   status floating over it on frosted, blurred glass. Ctrl+B, Ctrl+I and Ctrl+\ show and hide
@@ -29,5 +31,6 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 First release: a multi-threaded scanner, a live folder tree and squarified treemap, Settings for
 threads and theme, and install scripts for the app and the (paused) Explorer preview handler.
 
-[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bmanc2000/disk-treemap/releases/tag/v0.1.0
