@@ -14,6 +14,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Read as data by the scripts below, never pasted into them.
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   release:
@@ -25,15 +27,16 @@ jobs:
       - name: Check the tag matches the version
         shell: pwsh
         run: |
-          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          $tag = $env:RELEASE_TAG
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
             Select-Object -First 1).Matches[0].Groups[1].Value
           if ($tag -ne "v$version") {
             Write-Error "Tag $tag doesn't match the version in Cargo.toml ($version)."
             exit 1
           }
-          # Release notes: this version's section of CHANGELOG.md.
-          $log = Get-Content CHANGELOG.md -Raw
+          # Release notes: this version's section of CHANGELOG.md, if the tag has one (v0.1.0
+          # doesn't); the generated list of pull requests follows either way.
+          $log = if (Test-Path CHANGELOG.md) { Get-Content CHANGELOG.md -Raw } else { "" }
           $pattern = '(?ms)^## \[' + [regex]::Escape($version) + '\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]: |\z)'
           $m = [regex]::Match($log, $pattern)
           $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "" }
@@ -47,12 +50,12 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          $tag = $env:RELEASE_TAG
           $name = "disk-treemap-$tag-windows-x64"
           $stage = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Force "$stage\target\release", "$stage\scripts" | Out-Null
           Copy-Item target\release\disk-treemap.exe, target\release\dtm_preview.dll "$stage\target\release"
-          Copy-Item scripts\*.ps1 "$stage\scripts"
+          Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts"
           Copy-Item README.md, LICENSE $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
