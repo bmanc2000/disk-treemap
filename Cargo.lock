@@ -729,7 +729,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "disk-treemap"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dtm-core",
  "dtm-layout",
@@ -801,7 +801,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "dtm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "tempfile",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "dtm-layout"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dtm-core",
  "tempfile",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "dtm-preview"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dtm-core",
  "dtm-layout",
