@@ -167,3 +167,34 @@ fn junctions_are_not_followed() {
     assert_eq!(root.size(), 1000);
     assert_eq!(root.dir_count(), 3);
 }
+
+#[test]
+fn rescan_brings_a_subtree_up_to_date() {
+    let dir = sample_tree();
+    let root = Scanner::scan_blocking(dir.path(), ScanOptions::default()).unwrap();
+    assert_eq!(root.size(), 1000);
+    let x = root.sorted_children()[0].clone();
+    assert_eq!(x.name.as_ref(), "x");
+    assert_eq!(x.size(), 900);
+
+    // x changes on disk: a file grows, one is added, the subfolder y goes.
+    write(&dir.path().join("x/b.bin"), 250);
+    write(&dir.path().join("x/new.bin"), 50);
+    fs::remove_dir_all(dir.path().join("x/y")).unwrap();
+
+    let x = Scanner::rescan(&x, ScanOptions::default()).unwrap().wait();
+    assert_eq!(x.state(), DirState::Done);
+    assert_eq!(x.size(), 300);
+    assert_eq!(x.file_count(), 2);
+    assert_eq!(x.dir_count(), 0);
+    // The root's totals follow: its own a.bin (100) and z, plus the new x.
+    assert_eq!(root.size(), 400);
+    assert_eq!(root.file_count(), 3);
+    assert_eq!(root.dir_count(), 2);
+    // x is still the same node in the tree, with its path intact.
+    assert!(root
+        .children()
+        .iter()
+        .any(|c| std::sync::Arc::ptr_eq(c, &x)));
+    assert_eq!(x.path(), dir.path().join("x"));
+}

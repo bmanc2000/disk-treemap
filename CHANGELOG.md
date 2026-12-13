@@ -7,6 +7,9 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 ## [Unreleased]
 
 ### Added
+- **Rescan this folder**, on a folder's right-click menu in the Explorer and the treemap. It reads
+  just that folder again and updates its size and its parents' totals, without rescanning
+  everything: handy for watching a folder's size.
 - Drag a dock panel by its title bar to float it, and drag it back to dock it, like VS Code. The
   place it will dock lights up as the pointer nears the panel's side of the main window.
 - Where a floating panel is over the main window, its background is the treemap behind it,

@@ -163,6 +163,30 @@ impl DirNode {
         self.root_path.is_some()
     }
 
+    /// Forget this directory's contents, to scan it again: its totals come off it and every
+    /// ancestor, its files and subdirectories are dropped, and it's pending again.
+    pub(crate) fn reset(self: &Arc<Self>) {
+        let bytes = self.size();
+        let nfiles = self.file_count();
+        let ndirs = self.dir_count();
+        self.files
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.children
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.set_state(DirState::Pending);
+        let mut cur: Option<Arc<DirNode>> = Some(self.clone());
+        while let Some(node) = cur {
+            node.size.fetch_sub(bytes, Ordering::Relaxed);
+            node.file_count.fetch_sub(nfiles, Ordering::Relaxed);
+            node.dir_count.fetch_sub(ndirs, Ordering::Relaxed);
+            cur = node.parent.upgrade();
+        }
+    }
+
     /// Publish the result of listing this directory and add the totals to all ancestors.
     pub(crate) fn publish(self: &Arc<Self>, files: Vec<FileEntry>, children: Vec<Arc<DirNode>>) {
         let bytes: u64 = files.iter().map(|f| f.size).sum();
