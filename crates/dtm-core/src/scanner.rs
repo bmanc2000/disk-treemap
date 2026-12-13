@@ -193,8 +193,26 @@ impl Scanner {
     pub fn start(path: impl Into<PathBuf>, options: ScanOptions) -> std::io::Result<ScanHandle> {
         let path: PathBuf = path.into();
         let path = normalize(&path)?;
-        let threads = options.threads.max(1);
         let root = DirNode::new_root(path.clone());
+        Self::spawn(root, path, options)
+    }
+
+    /// Scan `dir`, a directory of a finished scan, again, to bring it up to date. Its old
+    /// contents and totals are dropped first (from it and every ancestor), then it fills in again
+    /// as a scan does, its ancestors' totals growing with it. The handle's root is `dir`. Don't
+    /// rescan while the scan it belongs to, or another rescan inside it, is still running.
+    pub fn rescan(dir: &Arc<DirNode>, options: ScanOptions) -> std::io::Result<ScanHandle> {
+        let path = normalize(&dir.path())?;
+        dir.reset();
+        Self::spawn(dir.clone(), path, options)
+    }
+
+    fn spawn(
+        root: Arc<DirNode>,
+        path: PathBuf,
+        options: ScanOptions,
+    ) -> std::io::Result<ScanHandle> {
+        let threads = options.threads.max(1);
         let started = Instant::now();
         let shared = Arc::new(Shared {
             cancel: AtomicBool::new(false),

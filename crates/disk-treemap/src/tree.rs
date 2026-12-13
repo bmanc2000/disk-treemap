@@ -5,7 +5,15 @@ use crate::style;
 use dtm_core::{format, Category, DirNode, DirState};
 use eframe::egui::{self, Align2, FontId, Rect, Sense, Stroke, StrokeKind};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+/// Whether "Rescan this folder" is offered: not while a scan is running. Set each frame.
+static CAN_RESCAN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_can_rescan(can: bool) {
+    CAN_RESCAN.store(can, Ordering::Relaxed);
+}
 
 const ROW_H: f32 = 22.0;
 const INDENT: f32 = 14.0;
@@ -274,7 +282,10 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, selected: bool, actions: &mut Vec<Action
                 actions.push(Action::Toggle(d.clone()));
             }
             let path = d.path();
-            resp.context_menu(|ui| context_menu(ui, path, actions));
+            resp.context_menu(|ui| {
+                rescan_item(ui, d, actions);
+                context_menu(ui, path, actions);
+            });
         }
         Kind::File { parent, name, size } => {
             let sel = Selection {
@@ -293,6 +304,23 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, selected: bool, actions: &mut Vec<Action
         }
         Kind::More { .. } => {}
     }
+}
+
+/// "Rescan this folder", for a folder's right-click menu: reads it again from disk, to bring its
+/// size up to date (say, while watching it grow).
+pub fn rescan_item(ui: &mut egui::Ui, dir: &Arc<DirNode>, actions: &mut Vec<Action>) {
+    let r = ui
+        .add_enabled(
+            CAN_RESCAN.load(Ordering::Relaxed),
+            egui::Button::new("Rescan this folder"),
+        )
+        .on_hover_text("Read this folder again, to bring its size up to date")
+        .on_disabled_hover_text("Wait for the scan to finish");
+    if r.clicked() {
+        actions.push(Action::RescanFolder(dir.clone()));
+        ui.close();
+    }
+    ui.separator();
 }
 
 pub fn context_menu(ui: &mut egui::Ui, path: std::path::PathBuf, actions: &mut Vec<Action>) {

@@ -722,6 +722,23 @@ impl App {
                     cmds.push(Cmd::ShowErrors);
                 }
             }
+            // A folder being read again ("Rescan this folder"), or the last one.
+            if let Some(r) = &self.folder_rescan {
+                ui.separator();
+                let p = r.progress();
+                let name = short_name(r.root());
+                if p.finished {
+                    let verb = if p.cancelled { "Stopped rescanning" } else { "Rescanned" };
+                    ui.weak(format!(
+                        "{verb} {name} in {:.1} s · {}",
+                        p.elapsed.as_secs_f32(),
+                        format::bytes(r.root().size())
+                    ));
+                } else {
+                    ui.add(egui::Spinner::new().size(12.0));
+                    ui.label(format!("Rescanning {name}… {}", format::bytes(r.root().size())));
+                }
+            }
             if let Some(e) = &self.error {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, e);

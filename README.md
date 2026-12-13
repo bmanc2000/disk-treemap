@@ -29,6 +29,9 @@ disk-treemap.exe [PATH] [--threads N]
 ```
 
 - Click a tile to select it, double-click to zoom in, use the breadcrumb or **Up** to go back.
+- Right-click a folder (in the Explorer or the treemap) and choose **Rescan this folder** to read
+  just that folder again and bring its size, and its parents' totals, up to date: handy for
+  watching a folder grow. **F5** rescans everything.
 - The Explorer (folder tree) is docked on the left of the treemap and the details panel on the
   right; drag the Explorer's edge to resize it. **Ctrl+B** shows or hides the Explorer,
   **Ctrl+I** the details panel and **Ctrl+\\** both, from the **View** menu or the toolbar too.

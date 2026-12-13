@@ -360,6 +360,7 @@ impl TreemapView {
                     actions.push(Action::Focus(d.clone()));
                     ui.close();
                 }
+                tree::rescan_item(ui, d, actions);
             }
             tree::context_menu(ui, self.tile_path(i), actions);
         });

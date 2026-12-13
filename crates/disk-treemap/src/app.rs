@@ -77,6 +77,8 @@ pub enum Action {
     Reveal(PathBuf),
     OpenInExplorer(PathBuf),
     CopyPath(PathBuf),
+    /// Read a folder again, to bring its size up to date.
+    RescanFolder(Arc<DirNode>),
 }
 
 /// Menu, toolbar and keyboard commands.
@@ -104,6 +106,10 @@ enum Cmd {
 pub struct App {
     settings: Settings,
     scan: Option<ScanHandle>,
+    /// A folder of the scan being read again ("Rescan this folder"); its root is that folder.
+    folder_rescan: Option<ScanHandle>,
+    /// The treemap and type breakdown have caught up with the finished folder rescan.
+    folder_rescan_shown: bool,
     root: Option<Arc<DirNode>>,
     focus: Option<Arc<DirNode>>,
     selection: Option<Selection>,
@@ -161,6 +167,8 @@ impl App {
         let mut app = Self {
             settings,
             scan: None,
+            folder_rescan: None,
+            folder_rescan_shown: false,
             root: None,
             focus: None,
             selection: None,
@@ -200,6 +208,9 @@ impl App {
 
     fn start_scan(&mut self, path: PathBuf) {
         if let Some(old) = self.scan.take() {
+            old.cancel();
+        }
+        if let Some(old) = self.folder_rescan.take() {
             old.cancel();
         }
         match Scanner::start(
@@ -281,11 +292,50 @@ impl App {
         self.reveal_in_tree = true;
     }
 
+    /// A scan, or a folder's rescan, is running: the tree is still changing.
     fn scanning(&self) -> bool {
-        self.scan
+        [&self.scan, &self.folder_rescan]
+            .into_iter()
+            .flatten()
+            .any(|s| !s.is_finished())
+    }
+
+    /// Read `dir` again from disk (see `Scanner::rescan`). Anything shown from inside it moves up
+    /// to it, since its contents are replaced.
+    fn rescan_folder(&mut self, dir: Arc<DirNode>) {
+        if self.scanning() {
+            return;
+        }
+        let inside = |n: &Arc<DirNode>| n.ancestry().iter().any(|a| Arc::ptr_eq(a, &dir));
+        if self
+            .focus
             .as_ref()
-            .map(|s| !s.is_finished())
-            .unwrap_or(false)
+            .is_some_and(|f| inside(f) && !Arc::ptr_eq(f, &dir))
+        {
+            self.focus = Some(dir.clone());
+        }
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| inside(&s.dir) && (s.file.is_some() || !Arc::ptr_eq(&s.dir, &dir)))
+        {
+            self.selection = Some(Selection::dir(dir.clone()));
+        }
+        let options = ScanOptions {
+            threads: self.settings.threads,
+            time_limit: None,
+        };
+        match Scanner::rescan(&dir, options) {
+            Ok(h) => {
+                self.folder_rescan = Some(h);
+                self.folder_rescan_shown = false;
+                // A small folder can be read again between two frames, before the treemap and
+                // the type breakdown notice anything is running: lay them out afresh.
+                self.treemap.invalidate();
+                self.breakdown.invalidate();
+            }
+            Err(e) => self.error = Some(format!("Couldn't rescan {}: {e}", dir.path().display())),
+        }
     }
 
     fn error_count(&self) -> u64 {
@@ -374,6 +424,7 @@ impl App {
             }
             Action::OpenInExplorer(p) => open_in_explorer(&p),
             Action::CopyPath(p) => ctx.copy_text(p.display().to_string()),
+            Action::RescanFolder(d) => self.rescan_folder(d),
         }
     }
 
@@ -391,7 +442,7 @@ impl App {
             Cmd::Scan(p) => self.start_scan(p),
             Cmd::Rescan => self.rescan(),
             Cmd::Cancel => {
-                if let Some(s) = &self.scan {
+                for s in [&self.scan, &self.folder_rescan].into_iter().flatten() {
                     s.cancel();
                 }
             }
@@ -1074,6 +1125,14 @@ impl eframe::App for App {
             1.0
         });
         style::set_tile_colors(style::TileColors::from_key(&self.settings.tile_colors));
+        tree::set_can_rescan(self.root.is_some() && !self.scanning());
+        if !self.folder_rescan_shown && self.folder_rescan.as_ref().is_some_and(|r| r.is_finished())
+        {
+            // And again once it's done, whatever they saw meanwhile.
+            self.folder_rescan_shown = true;
+            self.treemap.invalidate();
+            self.breakdown.invalidate();
+        }
         let title = match &self.root {
             Some(r) => format!("{} — Disk Treemap", r.path().display()),
             None => "Disk Treemap".to_string(),
