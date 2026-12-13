@@ -113,6 +113,10 @@ pub struct App {
     float_spawn: [Option<[f32; 4]>; 4],
     /// A panel window moved or was resized: save the settings once it settles.
     float_save_due: Option<std::time::Instant>,
+    /// Commands from keyboard shortcuts pressed in a panel's own window.
+    viewport_cmds: Vec<Cmd>,
+    /// Where a panel being dragged was grabbed, relative to its top-left corner.
+    drag_grab: Option<egui::Vec2>,
     reveal_in_tree: bool,
     threads_dirty: bool,
     /// After a rescan, re-focus this folder once the scan has found it.
@@ -150,6 +154,8 @@ impl App {
             renderer: GpuBlur::install(cc),
             float_spawn: Default::default(),
             float_save_due: None,
+            viewport_cmds: Vec::new(),
+            drag_grab: None,
             reveal_in_tree: false,
             threads_dirty: false,
             pending_focus: None,
@@ -974,15 +980,20 @@ impl eframe::App for App {
             }
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| self.empty_state(ui, &mut cmds));
+                self.floating_without_scan(&ctx, &mut cmds);
             }
         }
+        cmds.append(&mut self.viewport_cmds);
 
-        if self
-            .float_save_due
-            .is_some_and(|t| t.elapsed() > Duration::from_secs(1))
-        {
-            self.float_save_due = None;
-            self.settings.save();
+        // Save moved or resized panel windows a second after they change.
+        if let Some(t) = self.float_save_due {
+            let wait = Duration::from_secs(1).saturating_sub(t.elapsed());
+            if wait.is_zero() {
+                self.float_save_due = None;
+                self.settings.save();
+            } else {
+                ctx.request_repaint_after(wait);
+            }
         }
         self.errors_window(&ctx, &mut actions);
         self.settings_window(&ctx);

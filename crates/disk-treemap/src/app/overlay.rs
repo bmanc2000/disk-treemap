@@ -116,20 +116,28 @@ impl App {
             egui::ViewportId::from_hash_of(("dtm-panel", kind.index())),
             builder,
             |ui, _class| {
+                // Keyboard shortcuts work while a panel's window has focus too.
+                let mut keys = Vec::new();
+                self.shortcuts(ui.ctx(), &mut keys);
+                self.viewport_cmds.extend(keys);
                 egui::CentralPanel::default().show(ui, |ui| {
                     if let Some(add) = add_contents.take() {
                         add(self, ui);
                     }
                 });
-                let (close, inner) = ui
-                    .ctx()
-                    .input(|i| (i.viewport().close_requested(), i.viewport().inner_rect));
+                let (close, inner, outer) = ui.ctx().input(|i| {
+                    let v = i.viewport();
+                    (v.close_requested(), v.inner_rect, v.outer_rect)
+                });
                 if close {
                     *kind.slot(&mut self.settings.floating) = None;
                     self.float_spawn[kind.index()] = None;
                     self.settings.save();
                 } else if let Some(r) = inner {
-                    let now = [r.min.x, r.min.y, r.width(), r.height()];
+                    // The builder places the window by its outer frame and sizes it by its
+                    // client area, so save the same.
+                    let min = outer.map_or(r.min, |o| o.min);
+                    let now = [min.x, min.y, r.width(), r.height()];
                     let slot = kind.slot(&mut self.settings.floating);
                     if *slot != Some(now) {
                         *slot = Some(now);
@@ -138,6 +146,36 @@ impl App {
                 }
             },
         );
+    }
+
+    /// Panels in windows of their own while nothing has been scanned yet.
+    pub(super) fn floating_without_scan(&mut self, ctx: &egui::Context, cmds: &mut Vec<Cmd>) {
+        let mut actions = Vec::new();
+        if self.floating_rect(PanelKind::CommandBar).is_some() {
+            self.floating_panel(ctx, PanelKind::CommandBar, |app, ui| {
+                let crumbs_w = (ui.available_width() - 330.0).max(80.0);
+                app.command_bar_contents(ui, crumbs_w, None, &mut actions, cmds)
+            });
+        }
+        if !self.settings.show_tree {
+            self.float_spawn[PanelKind::Explorer.index()] = None;
+        } else if self.floating_rect(PanelKind::Explorer).is_some() {
+            self.floating_panel(ctx, PanelKind::Explorer, |_, ui| {
+                ui.weak("Nothing scanned yet.");
+            });
+        }
+        if !self.settings.show_details {
+            self.float_spawn[PanelKind::Details.index()] = None;
+        } else if self.floating_rect(PanelKind::Details).is_some() {
+            self.floating_panel(ctx, PanelKind::Details, |_, ui| {
+                ui.weak("Nothing scanned yet.");
+            });
+        }
+        if self.floating_rect(PanelKind::Status).is_some() {
+            self.floating_panel(ctx, PanelKind::Status, |app, ui| {
+                app.status_contents(ui, None, cmds);
+            });
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -155,10 +193,20 @@ impl App {
 
         if self.floating_rect(PanelKind::CommandBar).is_some() {
             self.floating_panel(ctx, PanelKind::CommandBar, |app, ui| {
-                app.command_bar_contents(ui, 520.0, None, actions, cmds)
+                // Leave room for the buttons after the breadcrumb.
+                let crumbs_w = (ui.available_width() - 330.0).max(80.0);
+                app.command_bar_contents(ui, crumbs_w, None, actions, cmds)
             });
         } else {
             self.command_bar(ctx, map, backdrop, actions, cmds);
+        }
+
+        // A hidden panel's window is closed; when shown again it opens where it was saved.
+        if !self.settings.show_tree {
+            self.float_spawn[PanelKind::Explorer.index()] = None;
+        }
+        if !self.settings.show_details {
+            self.float_spawn[PanelKind::Details.index()] = None;
         }
 
         if self.settings.show_tree {
@@ -351,6 +399,12 @@ impl App {
         kind: PanelKind,
         which: impl Fn(&mut PanelOffsets) -> &mut [f32; 2],
     ) {
+        if r.drag_started() {
+            // The press position is gone by the time the drag stops, so keep the grab point.
+            self.drag_grab = ctx
+                .input(|i| i.pointer.press_origin())
+                .map(|o| o - r.rect.min);
+        }
         if r.dragged() {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
             let o = which(&mut self.settings.panel_offsets);
@@ -360,15 +414,11 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::Grab);
         }
         if r.drag_stopped() {
-            let (pointer, origin) =
-                ctx.input(|i| (i.pointer.latest_pos(), i.pointer.press_origin()));
-            let outside = pointer
-                .map(|p| !ctx.content_rect().shrink(2.0).contains(p))
-                .unwrap_or(false);
-            match (outside, pointer, origin) {
-                (true, Some(p), Some(o)) => {
+            let grab = self.drag_grab.take().unwrap_or_default();
+            let pointer = ctx.input(|i| i.pointer.latest_pos());
+            match pointer {
+                Some(p) if !ctx.content_rect().shrink(2.0).contains(p) => {
                     // Keep the point that was grabbed under the pointer.
-                    let grab = o - r.rect.min;
                     self.pop_out(ctx, kind, r.rect, Some(p - grab));
                 }
                 _ => self.settings.save(),
