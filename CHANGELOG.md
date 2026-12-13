@@ -6,6 +6,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
 ### Added
 - Linux build, for Ubuntu 24.04 and 26.04 including WSL2 (WSLg).
   - `scripts/setup-ubuntu.sh` installs what it needs.
@@ -56,6 +58,7 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 First release: a multi-threaded scanner, a live folder tree and squarified treemap, Settings for
 threads and theme, and install scripts for the app and the (paused) Explorer preview handler.
 
-[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bmanc2000/disk-treemap/releases/tag/v0.1.0
