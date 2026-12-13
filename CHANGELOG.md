@@ -6,6 +6,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
 ### Added
 - An Ubuntu/Debian package, `disk-treemap_<version>_amd64.deb`, for Ubuntu 24.04 and newer,
   including WSL2. Install it with `sudo apt install ./disk-treemap_<version>_amd64.deb`. It adds
@@ -69,7 +71,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 First release: a multi-threaded scanner, a live folder tree and squarified treemap, Settings for
 threads and theme, and install scripts for the app and the (paused) Explorer preview handler.
 
-[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bmanc2000/disk-treemap/releases/tag/v0.1.0
