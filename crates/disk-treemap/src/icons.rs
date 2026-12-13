@@ -20,6 +20,8 @@ pub enum Icon {
     Warn,
     /// Six dots: "drag me".
     Grip,
+    /// Two overlapping windows: "open in its own window".
+    PopOut,
 }
 
 /// Paint `icon` centred in `rect`.
@@ -130,6 +132,16 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 (4.0, 14.0),
             ]);
             line(&[(9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
+        }
+        Icon::PopOut => {
+            frame(2.0, 6.0, 10.0, 14.0);
+            line(&[
+                (6.0, 6.0),
+                (6.0, 2.0),
+                (14.0, 2.0),
+                (14.0, 10.0),
+                (10.0, 10.0),
+            ]);
         }
         Icon::Grip => {
             for (x, y) in [
