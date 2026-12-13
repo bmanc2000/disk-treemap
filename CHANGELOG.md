@@ -6,6 +6,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
 ### Added
 - **Rescan this folder**, on a folder's right-click menu in the Explorer and the treemap. It reads
   just that folder again and updates its size and its parents' totals, without rescanning
@@ -85,7 +87,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 First release: a multi-threaded scanner, a live folder tree and squarified treemap, Settings for
 threads and theme, and install scripts for the app and the (paused) Explorer preview handler.
 
-[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/bmanc2000/disk-treemap/compare/v0.1.0...v0.2.0
