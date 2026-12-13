@@ -20,6 +20,17 @@ use eframe::egui_wgpu;
 use eframe::egui_wgpu::wgpu;
 use std::path::PathBuf;
 
+/// The app's icon, for every window: assets/icon.png (see scripts/make-icon.ps1).
+pub fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
+    static ICON: std::sync::OnceLock<std::sync::Arc<eframe::egui::IconData>> =
+        std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        let png = include_bytes!("../../../assets/icon.png");
+        std::sync::Arc::new(eframe::icon_data::from_png_bytes(png).unwrap_or_default())
+    })
+    .clone()
+}
+
 #[derive(Debug, Default)]
 pub struct Args {
     pub path: Option<PathBuf>,
@@ -74,6 +85,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1200.0, 760.0])
             .with_min_inner_size([640.0, 400.0])
             .with_title("Disk Treemap")
+            .with_icon(app_icon())
             // So it can let the desktop show through (View › See-through window). While that is
             // off, everything is painted opaque.
             .with_transparent(cfg!(windows)),

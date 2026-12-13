@@ -1,19 +1,11 @@
 //! Colours and frames shared by the tree, the treemap and the floating panels.
 
 use dtm_core::Category;
-use eframe::egui::{Color32, Frame, Shadow, Stroke, Visuals};
+use eframe::egui::{Color32, Stroke, Visuals};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
-/// Opacity of the floating panels (an f32 stored as bits), set from the settings each frame.
-static PANEL_OPACITY: AtomicU32 = AtomicU32::new(0x3F38_51EC); // 0.72
-
-pub fn set_panel_opacity(opacity: f32) {
-    PANEL_OPACITY.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-}
-
-fn panel_alpha() -> u8 {
-    (f32::from_bits(PANEL_OPACITY.load(Ordering::Relaxed)) * 255.0).round() as u8
-}
+/// Opacity of the frosted-glass tooltip's tint over its blurred backdrop.
+const GLASS_ALPHA: u8 = 184; // 0.72
 
 /// Opacity of the window over the desktop (an f32 stored as bits): 1.0 unless the window is set
 /// to let the desktop show through.
@@ -203,9 +195,9 @@ pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
-/// Background of a floating panel. Its opacity is a setting, so the treemap can show through.
+/// Tint of the frosted-glass tooltip, over its blurred backdrop.
 pub fn glass_fill(v: &Visuals) -> Color32 {
-    let a = panel_alpha();
+    let a = GLASS_ALPHA;
     if v.dark_mode {
         Color32::from_rgba_unmultiplied(20, 22, 28, a)
     } else {
@@ -220,21 +212,6 @@ pub fn glass_stroke(v: &Visuals) -> Stroke {
         Color32::from_rgba_unmultiplied(0, 0, 0, 24)
     };
     Stroke::new(1.0, c)
-}
-
-/// Frame of a floating panel over the treemap.
-pub fn glass_frame(v: &Visuals) -> Frame {
-    Frame::new()
-        .fill(glass_fill(v))
-        .stroke(glass_stroke(v))
-        .corner_radius(12.0)
-        .inner_margin(10.0)
-        .shadow(Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_black_alpha(if v.dark_mode { 120 } else { 45 }),
-        })
 }
 
 /// A faint fill for chips and buttons on a floating panel.

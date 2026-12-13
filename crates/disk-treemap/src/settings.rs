@@ -17,49 +17,31 @@ pub struct Settings {
     pub last_path: Option<String>,
     /// "system", "light" or "dark".
     pub theme: String,
-    /// The floating Explorer (folder tree) panel is shown.
+    /// The Explorer (folder tree) panel is shown.
     pub show_tree: bool,
-    /// The floating details panel is shown.
+    /// The details panel is shown.
     pub show_details: bool,
-    /// Width of the Explorer panel, in points.
+    /// Width of the docked Explorer panel, in points.
     pub tree_width: f32,
-    /// Opacity of the floating panels, 0.5 to 1.0.
-    pub panel_opacity: f32,
-    /// Blur radius behind the floating panels, in points; 0 turns it off.
+    /// Blur radius behind the treemap's tooltip, in points; 0 turns it off.
     pub panel_blur: f32,
     /// Tile colour scheme: "vivid", "classic", "deep" or "colorblind".
     pub tile_colors: String,
-    /// How far each floating panel has been dragged from its default place, in points.
-    pub panel_offsets: PanelOffsets,
-    /// Panels moved out of the main window into windows of their own.
+    /// Dock panels floating in windows of their own.
     pub floating: FloatingPanels,
     /// The window lets the desktop show through.
     pub see_through: bool,
     /// How opaque the window is while it lets the desktop show through, 0.3 to 1.0.
     pub window_opacity: f32,
-    /// Panels sit along the window's edges, beside the treemap, instead of floating over it.
-    pub dock_panels: bool,
 }
 
-/// The screen rectangle ([x, y, width, height], points) of each panel that has a window of its
-/// own; `None` for a panel shown over the treemap.
+/// The screen rectangle ([x, y, width, height], points) of each dock panel floating in a window
+/// of its own; `None` for a docked panel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FloatingPanels {
-    pub command_bar: Option<[f32; 4]>,
     pub explorer: Option<[f32; 4]>,
     pub details: Option<[f32; 4]>,
-    pub status: Option<[f32; 4]>,
-}
-
-/// Offsets of the floating panels from their default places.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PanelOffsets {
-    pub command_bar: [f32; 2],
-    pub explorer: [f32; 2],
-    pub details: [f32; 2],
-    pub status: [f32; 2],
 }
 
 impl Default for Settings {
@@ -73,14 +55,11 @@ impl Default for Settings {
             show_tree: true,
             show_details: true,
             tree_width: 320.0,
-            panel_opacity: 0.72,
             panel_blur: 16.0,
             tile_colors: "vivid".into(),
-            panel_offsets: PanelOffsets::default(),
             floating: FloatingPanels::default(),
             see_through: false,
             window_opacity: 0.8,
-            dock_panels: false,
         }
     }
 }
@@ -104,7 +83,6 @@ impl Settings {
             .unwrap_or_default();
         s.threads = s.threads.clamp(1, dtm_core::max_threads());
         s.preview_threads = s.preview_threads.clamp(1, dtm_core::max_threads());
-        s.panel_opacity = s.panel_opacity.clamp(0.5, 1.0);
         s.panel_blur = s.panel_blur.clamp(0.0, 40.0);
         s.window_opacity = s.window_opacity.clamp(0.3, 1.0);
         s

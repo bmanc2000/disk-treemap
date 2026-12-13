@@ -1,26 +1,22 @@
-//! Frosted-glass backgrounds for the floating panels.
+//! The treemap tooltip's frosted-glass background, and the fade that makes the treemap uniformly
+//! see-through.
 //!
-//! Each frame that shows a panel, the treemap's tiles are redrawn as plain rectangles into a
-//! small offscreen texture, which is blurred in two passes (horizontal, then vertical). Each
-//! panel then draws the blurred texture behind itself, clipped to its rounded rectangle, and its
-//! own semi-transparent fill on top. Text is left out of the offscreen copy: it would be blurred
-//! away anyway.
+//! Each frame that shows the tooltip, the treemap's tiles are redrawn as plain rectangles into a
+//! small offscreen texture, which is blurred in two passes (horizontal, then vertical). The
+//! tooltip then draws the blurred texture behind itself, clipped to its rounded rectangle and
+//! tinted. Text is left out of the offscreen copy: it would be blurred away anyway.
 //!
 //! This needs eframe's wgpu renderer; [`GpuBlur::install`] reports whether it is available.
 
-use eframe::egui::{self, Frame, InnerResponse, Rect, Shadow, Shape, Ui};
+use eframe::egui::{self, Rect, Shape};
 use eframe::egui_wgpu::{self, wgpu, CallbackResources, CallbackTrait, ScreenDescriptor};
 use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-/// Slots for the panels' per-draw data; one per panel that can be on screen at once.
-pub const SLOT_COMMAND_BAR: u32 = 0;
-pub const SLOT_EXPLORER: u32 = 1;
-pub const SLOT_DETAILS: u32 = 2;
-pub const SLOT_STATUS: u32 = 3;
-pub const SLOT_TOOLTIP: u32 = 4;
-const SLOTS: u64 = 8;
+/// Slots for per-draw data, one per frosted shape that can be on screen at once: the tooltip.
+pub const SLOT_TOOLTIP: u32 = 0;
+const SLOTS: u64 = 2;
 
 /// Bytes per tile instance: a rectangle (4 × f32, points) and an sRGB colour (4 × u8).
 pub const INSTANCE_BYTES: usize = 20;
@@ -75,34 +71,6 @@ impl Backdrop {
             },
         ))
     }
-}
-
-/// Show `frame` with a blurred background when `backdrop` is given. The frame's shadow is drawn
-/// first, then the blur tinted with the frame's own (semi-transparent) fill, then its stroke and
-/// contents.
-pub fn glass<R>(
-    ui: &mut Ui,
-    mut frame: Frame,
-    slot: u32,
-    backdrop: Option<&Backdrop>,
-    add_contents: impl FnOnce(&mut Ui) -> R,
-) -> InnerResponse<R> {
-    let Some(b) = backdrop else {
-        return frame.show(ui, add_contents);
-    };
-    let shadow = std::mem::replace(&mut frame.shadow, Shadow::NONE);
-    let tint = std::mem::replace(&mut frame.fill, egui::Color32::TRANSPARENT);
-    let shadow_idx = ui.painter().add(Shape::Noop);
-    let blur_idx = ui.painter().add(Shape::Noop);
-    let r = frame.show(ui, add_contents);
-    let rect = r.response.rect;
-    ui.painter()
-        .set(shadow_idx, shadow.as_shape(rect, frame.corner_radius));
-    ui.painter().set(
-        blur_idx,
-        b.shape(rect, frame.corner_radius.nw as f32, slot, tint),
-    );
-    r
 }
 
 struct PanelCallback {

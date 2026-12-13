@@ -18,14 +18,14 @@ pub enum Icon {
     Folder,
     File,
     Warn,
-    /// Six dots: "drag me".
-    Grip,
-    /// Two overlapping windows: "open in its own window".
+    /// Two overlapping windows: "float in a window of its own".
     PopOut,
+    /// A window with its side panel filled in: "dock in the main window".
+    DockIn,
+    /// A cross: "close".
+    Close,
     /// A window with glints: "let the desktop show through".
     SeeThrough,
-    /// A window split into columns: "dock the panels along the edges".
-    Dock,
 }
 
 /// Paint `icon` centred in `rect`.
@@ -152,22 +152,17 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(5.0, 10.0), (9.0, 6.0)]);
             line(&[(8.0, 11.0), (11.0, 8.0)]);
         }
-        Icon::Dock => {
+        Icon::DockIn => {
             frame(2.0, 3.0, 14.0, 13.0);
-            line(&[(6.0, 3.0), (6.0, 13.0)]);
-            line(&[(10.5, 3.0), (10.5, 13.0)]);
+            p.rect_filled(
+                Rect::from_min_max(pt(9.5, 3.0), pt(14.0, 13.0)),
+                1.5 * s,
+                color,
+            );
         }
-        Icon::Grip => {
-            for (x, y) in [
-                (6.0, 4.0),
-                (10.0, 4.0),
-                (6.0, 8.0),
-                (10.0, 8.0),
-                (6.0, 12.0),
-                (10.0, 12.0),
-            ] {
-                p.circle_filled(pt(x, y), 1.2 * s, color);
-            }
+        Icon::Close => {
+            line(&[(4.0, 4.0), (12.0, 12.0)]);
+            line(&[(12.0, 4.0), (4.0, 12.0)]);
         }
         Icon::Warn => {
             closed(&[(8.0, 2.0), (14.5, 13.5), (1.5, 13.5)]);

@@ -1,4 +1,9 @@
-//! Windows composites a window's own (GDI) surface under what the app presents, and fills it
+//! Housekeeping for the app's windows on Windows.
+//!
+//! Floating panels: their windows are owned by the main window, as Qt's floating dock widgets
+//! are, so they stay above it, minimize with it and have no taskbar buttons of their own.
+//!
+//! See-through: Windows composites a window's own (GDI) surface under what the app presents, and fills it
 //! white when the window is first shown. Presenting through DirectComposition (see
 //! `main::wgpu_setup`), that shows wherever the app's pixels are translucent, so a see-through
 //! window would show white instead of the desktop. Painting the surface black with GDI leaves its
@@ -12,22 +17,48 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetClassNameW, GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId,
+    IsWindowVisible, SetWindowLongPtrW, GWLP_HWNDPARENT,
 };
 
 /// The class winit registers its windows under.
 const WINIT_CLASS: &str = "Window Class";
+
+/// This process's visible app windows.
+fn app_windows() -> Vec<HWND> {
+    let mut ours: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only runs during this call, while `ours` is alive.
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut ours as *mut Vec<HWND> as isize));
+    }
+    ours
+}
+
+/// Make `main` the owner of every other visible app window (the floating panels). Returns how
+/// many app windows are visible.
+pub fn own_panel_windows(main: isize) -> usize {
+    let ours = app_windows();
+    for h in &ours {
+        if h.0 as isize == main {
+            continue;
+        }
+        // SAFETY: `h` is a live top-level window of this process and `main` its main window;
+        // for a top-level window GWLP_HWNDPARENT is its owner.
+        unsafe {
+            if GetWindowLongPtrW(*h, GWLP_HWNDPARENT) != main {
+                SetWindowLongPtrW(*h, GWLP_HWNDPARENT, main);
+            }
+        }
+    }
+    ours.len()
+}
 
 /// Make the surface under each of this process's visible app windows transparent, unless it was
 /// already done at the window's current size: `done` maps window handles to the client size they
 /// were cleared at. (Windows keeps the old contents when a window is resized.) Returns how many
 /// app windows are visible.
 pub fn clear_windows(done: &mut HashMap<isize, (i32, i32)>) -> usize {
-    let mut ours: Vec<HWND> = Vec::new();
-    // SAFETY: the callback only runs during this call, while `ours` is alive.
-    unsafe {
-        let _ = EnumWindows(Some(collect), LPARAM(&mut ours as *mut Vec<HWND> as isize));
-    }
+    let ours = app_windows();
     let visible = ours.len();
     for h in ours {
         // SAFETY: `h` is a live window of this process; the DC is released before returning.

@@ -34,6 +34,33 @@ Pick the version: while the major version is 0, bump the minor version for new f
    This checks the version and changelog, then pushes the tag `v0.2.0`. Follow the workflow with
    `gh run watch`. The release appears on the Releases page when it finishes.
 
+## What a release contains
+
+- `disk-treemap-<version>-setup.exe`: the installer, made by Inno Setup from
+  `installer/disk-treemap.iss`. It installs for the current user without admin rights, or for
+  all users. It adds Start-menu and Apps & features entries and, optionally, the right-click
+  "Open in Disk Treemap". It needs no PowerShell. `task installer` builds it locally (after
+  `winget install JRSoftware.InnoSetup`).
+- `disk-treemap-v<version>-windows-x64.zip`: the portable app, with the PowerShell install scripts.
+- `SHA256SUMS.txt`: checksums of both.
+
+## Code signing (optional)
+
+Browsers and Windows SmartScreen warn about unsigned programs that few people have downloaded.
+The cure is signing them. The Release workflow signs the app and the installer with Azure
+Artifact Signing (formerly Trusted Signing, about US$10 a month) once these are set on the
+repository:
+
+- Variables: `SIGNING_ENDPOINT` (for example `https://eus.codesigning.azure.net/`),
+  `SIGNING_ACCOUNT` (the signing account's name) and `SIGNING_PROFILE` (its certificate profile).
+- Secrets: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, for an app
+  registration with the "Artifact Signing Certificate Profile Signer" role on the account.
+
+Without them the files are published unsigned, and Windows asks "Windows protected your PC".
+Choose **More info › Run anyway**.
+
+## Notes
+
 The workflow refuses a tag that doesn't match the version in `Cargo.toml`. To rebuild an
 existing tag's release (say, after a workflow fix), run the workflow by hand from the Actions
 tab with that tag. It replaces the release's files.
