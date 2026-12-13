@@ -6,6 +6,15 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Added
+- Linux build, for Ubuntu 24.04 and 26.04 including WSL2 (WSLg).
+  - `scripts/setup-ubuntu.sh` installs what it needs.
+  - The drive picker lists mounted filesystems.
+  - A scan stays on one filesystem, like `du -x`.
+  - "Show in File Explorer" opens Windows' File Explorer under WSL.
+- `Taskfile.yml` for the common steps: build, run, check, clean, install and release.
+- CI builds and tests on Ubuntu too.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

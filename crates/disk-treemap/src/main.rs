@@ -1,9 +1,10 @@
 //! Disk Treemap desktop app.
 //!
 //! Usage: disk-treemap.exe [PATH] [--threads N]
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+#[cfg(windows)]
 mod backing;
 mod blur;
 mod breakdown;
@@ -14,7 +15,9 @@ mod style;
 mod tree;
 mod treemap;
 
-use eframe::egui_wgpu::{self, wgpu};
+use eframe::egui_wgpu;
+#[cfg(windows)]
+use eframe::egui_wgpu::wgpu;
 use std::path::PathBuf;
 
 #[derive(Debug, Default)]
@@ -41,10 +44,11 @@ fn parse_args() -> Args {
     args
 }
 
-/// Use Direct3D 12, presenting through DirectComposition: that is what lets a see-through window
-/// blend with the desktop pixel by pixel (Vulkan on Windows composites the window over an opaque
-/// surface). See also `backing`. `WGPU_BACKEND` and `WGPU_DX12_PRESENTATION_SYSTEM` still
-/// override this.
+/// On Windows, use Direct3D 12, presenting through DirectComposition: that is what lets a
+/// see-through window blend with the desktop pixel by pixel (Vulkan on Windows composites the
+/// window over an opaque surface). See also `backing`. `WGPU_BACKEND` and
+/// `WGPU_DX12_PRESENTATION_SYSTEM` still override this. Elsewhere, wgpu's defaults.
+#[cfg(windows)]
 fn wgpu_setup() -> egui_wgpu::WgpuSetupCreateNew {
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     let desc = &mut setup.instance_descriptor;
@@ -58,6 +62,11 @@ fn wgpu_setup() -> egui_wgpu::WgpuSetupCreateNew {
     setup
 }
 
+#[cfg(not(windows))]
+fn wgpu_setup() -> egui_wgpu::WgpuSetupCreateNew {
+    egui_wgpu::WgpuSetupCreateNew::without_display_handle()
+}
+
 fn main() -> eframe::Result {
     let args = parse_args();
     let options = eframe::NativeOptions {
@@ -67,7 +76,7 @@ fn main() -> eframe::Result {
             .with_title("Disk Treemap")
             // So it can let the desktop show through (View › See-through window). While that is
             // off, everything is painted opaque.
-            .with_transparent(true),
+            .with_transparent(cfg!(windows)),
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(wgpu_setup()),
             ..Default::default()

@@ -1,4 +1,5 @@
-//! Persistent settings in %APPDATA%\DiskTreemap\settings.json (shared with the preview DLL).
+//! Persistent settings in %APPDATA%\DiskTreemap\settings.json (shared with the preview DLL), or
+//! on Linux in $XDG_CONFIG_HOME/DiskTreemap (normally ~/.config/DiskTreemap).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -84,8 +85,15 @@ impl Default for Settings {
     }
 }
 
-fn path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("DiskTreemap").join("settings.json"))
+/// Where the settings are saved.
+pub fn path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    dir.map(|d| d.join("DiskTreemap").join("settings.json"))
 }
 
 impl Settings {

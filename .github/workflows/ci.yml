@@ -30,3 +30,19 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build --workspace --release
+
+  linux:
+    # The Linux build (Ubuntu 24.04, as under WSL2). See scripts/setup-ubuntu.sh.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+      - name: Test
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build --workspace --release

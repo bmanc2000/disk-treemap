@@ -42,15 +42,42 @@ disk-treemap.exe [PATH] [--threads N]
 
 ## Build
 
-Requires Rust (stable) on Windows.
+Requires Rust (stable). The common steps are in `Taskfile.yml` for
+[Task](https://taskfile.dev) (`winget install Task.Task` on Windows):
 
 ```powershell
-cargo build --release
-cargo test --workspace
+task --list          # all of them
+task build:release   # or: cargo build --release
+task run -- C:\Users # run the app (debug build) on a folder
+task check           # format check, clippy and tests, as CI runs them
+task clean           # delete target/ to reclaim space (it grows to several GB)
 ```
 
 Binaries land in `target\release`: `disk-treemap.exe` (the app) and `dtm_preview.dll`
 (the preview handler).
+
+## Linux and WSL2
+
+The app also builds and runs on Ubuntu 24.04 and 26.04, including under WSL2 (WSLg shows its
+window on the Windows desktop). From a checkout, in the Ubuntu shell:
+
+```bash
+bash scripts/setup-ubuntu.sh   # system packages, Rust and Task; run once
+. ~/.cargo/env
+task build:release
+task run:release -- /home      # or any folder
+task install                   # ~/.local/bin/disk-treemap, plus a Start-menu entry under WSLg
+```
+
+A checkout on a Windows drive (`/mnt/c/...`) builds into `~/.cache/disk-treemap/target`,
+because building over `/mnt` is slow and would share `target/` with Windows.
+
+Differences from Windows:
+- The drive picker lists mounted filesystems (`/`, `/mnt/c`, ...).
+- A scan stays on the filesystem it started on, like `du -x`, so scanning `/` doesn't wander
+  into `/proc`, `/sys` or the Windows drives.
+- There is no see-through window and no Explorer preview handler.
+- Settings live in `~/.config/DiskTreemap`.
 
 ## Install (optional)
 

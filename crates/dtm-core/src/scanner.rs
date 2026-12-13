@@ -69,6 +69,27 @@ struct Shared {
     counters: Counters,
     deadline: Option<Instant>,
     errors: Mutex<Vec<(PathBuf, String)>>,
+    /// Unix: the device the scan started on. Folders on other devices (other mounts, /proc,
+    /// /sys, WSL's /mnt/c) are left out, like `du -x`.
+    #[cfg(unix)]
+    root_dev: Option<u64>,
+}
+
+impl Shared {
+    /// Whether a subfolder found during the scan should be scanned too.
+    #[cfg(unix)]
+    fn same_filesystem(&self, entry: &std::fs::DirEntry) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        match self.root_dev {
+            Some(dev) => entry.metadata().map(|m| m.dev() == dev).unwrap_or(false),
+            None => true,
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn same_filesystem(&self, _entry: &std::fs::DirEntry) -> bool {
+        true
+    }
 }
 
 impl Shared {
@@ -180,6 +201,11 @@ impl Scanner {
             counters: Counters::default(),
             deadline: options.time_limit.map(|d| started + d),
             errors: Mutex::new(Vec::new()),
+            #[cfg(unix)]
+            root_dev: {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata(&path).ok().map(|m| m.dev())
+            },
         });
         let finished_at = Arc::new(Mutex::new(None));
 
@@ -274,6 +300,9 @@ fn scan_dir<'s>(s: &rayon::Scope<'s>, node: Arc<DirNode>, path: PathBuf, shared:
             .into_owned()
             .into_boxed_str();
         if ft.is_dir() {
+            if !shared.same_filesystem(&entry) {
+                continue;
+            }
             let child = DirNode::new_child(&node, name);
             subdirs.push((child, entry.path()));
         } else {

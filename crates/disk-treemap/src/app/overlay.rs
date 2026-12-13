@@ -3,7 +3,7 @@
 
 use super::{
     drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_DOCK, SC_OPEN, SC_PANELS,
-    SC_SEE_THROUGH, SC_TREE, SC_UP,
+    SC_SEE_THROUGH, SC_TREE, SC_UP, SEE_THROUGH,
 };
 use crate::blur::{self, Backdrop};
 use crate::icons::{self, Icon};
@@ -114,7 +114,7 @@ impl App {
             .with_position([spawn[0], spawn[1]])
             .with_inner_size([spawn[2], spawn[3]])
             .with_min_inner_size(kind.min_size())
-            .with_transparent(true);
+            .with_transparent(SEE_THROUGH);
         let mut add_contents = Some(add_contents);
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(("dtm-panel", kind.index())),
@@ -512,13 +512,15 @@ impl App {
             if r.clicked() {
                 cmds.push(Cmd::ToggleDock);
             }
-            let r = icons::button(ui, Icon::SeeThrough, self.settings.see_through, true)
-                .on_hover_text(format!(
-                    "Let the desktop show through the window ({})\nHow much: Settings",
-                    ctx.format_shortcut(&SC_SEE_THROUGH)
-                ));
-            if r.clicked() {
-                cmds.push(Cmd::ToggleSeeThrough);
+            if SEE_THROUGH {
+                let r = icons::button(ui, Icon::SeeThrough, self.settings.see_through, true)
+                    .on_hover_text(format!(
+                        "Let the desktop show through the window ({})\nHow much: Settings",
+                        ctx.format_shortcut(&SC_SEE_THROUGH)
+                    ));
+                if r.clicked() {
+                    cmds.push(Cmd::ToggleSeeThrough);
+                }
             }
             if let Some(pop) = pop {
                 *pop |= pop_out_button(ui);
@@ -569,12 +571,7 @@ impl App {
         let current = self
             .root
             .as_ref()
-            .and_then(|r| {
-                r.path()
-                    .components()
-                    .next()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            })
+            .and_then(|r| crate::drives::holding(self.drives.get(), &r.path()).map(|d| d.letter()))
             .unwrap_or_else(|| "Drive".into());
         egui::ComboBox::from_id_salt("drive")
             .selected_text(RichText::new(current).strong())
@@ -1084,8 +1081,11 @@ fn details(
 
 /// A folder's name for labels: "C:" rather than "C:\", and the last part of a scanned path.
 fn short_name(d: &DirNode) -> String {
-    let n = d.name.trim_end_matches('\\');
-    match n.rsplit_once('\\') {
+    let n = d.name.trim_end_matches(['\\', '/']);
+    if n.is_empty() {
+        return d.name.to_string(); // "/"
+    }
+    match n.rsplit_once(['\\', '/']) {
         Some((_, last)) if !last.is_empty() => last.to_string(),
         _ => n.to_string(),
     }
