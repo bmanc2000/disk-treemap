@@ -1,0 +1,108 @@
+# Build and development tasks. Needs Task (https://taskfile.dev):
+#   Windows: winget install Task.Task
+#   Ubuntu:  scripts/setup-ubuntu.sh (installs it with everything else)
+# Then `task --list`. Pass arguments to the app after `--`, e.g. `task run -- C:\Users`.
+version: "3"
+
+vars:
+  # Under WSL, building on a Windows drive (/mnt/c/...) is slow and would share target/ with the
+  # Windows build, so Linux builds of a checkout there go to ~/.cache/disk-treemap/target.
+  TARGET_DIR:
+    sh: |
+      case "$(pwd)" in
+        /mnt/*) echo "$HOME/.cache/disk-treemap/target" ;;
+        *) echo "target" ;;
+      esac
+
+env:
+  CARGO_TARGET_DIR: "{{.TARGET_DIR}}"
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: "Ubuntu/WSL: install the system packages, Rust and Task"
+    platforms: [linux]
+    cmds:
+      - bash scripts/setup-ubuntu.sh
+
+  build:
+    desc: Debug build of everything
+    cmds:
+      - cargo build --workspace
+
+  build:release:
+    desc: Release build of everything
+    aliases: [release-build]
+    cmds:
+      - cargo build --workspace --release
+
+  run:
+    desc: Run the app (debug build); arguments after --
+    cmds:
+      - cargo run -p disk-treemap -- {{.CLI_ARGS}}
+
+  run:release:
+    desc: Run the app (release build); arguments after --
+    cmds:
+      - cargo run -p disk-treemap --release -- {{.CLI_ARGS}}
+
+  fmt:
+    desc: Format the code
+    cmds:
+      - cargo fmt --all
+
+  lint:
+    desc: Check formatting and run clippy, as CI does
+    cmds:
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-targets
+
+  test:
+    desc: Run the tests
+    cmds:
+      - cargo test --workspace
+
+  check:
+    desc: Everything CI checks (lint, then tests)
+    cmds:
+      - task: lint
+      - task: test
+
+  clean:
+    desc: Delete build output (target/) to reclaim disk space
+    cmds:
+      - cargo clean
+
+  install:
+    desc: Install the release build (Windows needs an elevated shell)
+    deps: [build:release]
+    cmds:
+      - cmd: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
+        platforms: [windows]
+      - cmd: bash scripts/install-linux.sh
+        platforms: [linux]
+
+  uninstall:
+    desc: Remove the installed app
+    cmds:
+      - cmd: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall.ps1
+        platforms: [windows]
+      - cmd: bash scripts/uninstall-linux.sh
+        platforms: [linux]
+
+  release:prepare:
+    desc: "Open the release pull request: task release:prepare -- 0.3.0"
+    platforms: [windows]
+    cmds:
+      - pwsh -NoProfile -File scripts/release.ps1 {{.CLI_ARGS}}
+
+  release:tag:
+    desc: "After merging it, tag and publish: task release:tag -- 0.3.0"
+    platforms: [windows]
+    cmds:
+      - pwsh -NoProfile -File scripts/release.ps1 {{.CLI_ARGS}} -Tag

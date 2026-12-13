@@ -8,12 +8,13 @@ license.workspace = true
 name = "dtm_preview"
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
+# The preview handler is Windows-only; elsewhere this crate is empty.
+[target.'cfg(windows)'.dependencies]
 dtm-core = { path = "../dtm-core" }
 dtm-layout = { path = "../dtm-layout" }
 windows-core = "0.101.0"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.101.0"
 features = [
     "Win32_Foundation",

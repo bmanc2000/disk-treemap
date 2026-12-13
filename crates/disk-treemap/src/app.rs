@@ -26,6 +26,8 @@ const SC_TREE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key:
 const SC_DETAILS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 const SC_PANELS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
 const SC_SEE_THROUGH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
+/// The see-through window is Windows-only (it relies on DirectComposition; see `backing`).
+const SEE_THROUGH: bool = cfg!(windows);
 const SC_DOCK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
 
 /// Identity of a directory node, stable for the lifetime of a scan.
@@ -123,7 +125,9 @@ pub struct App {
     drag_grab: Option<egui::Vec2>,
     /// Windows whose backing surface has been made transparent, and at what size (see
     /// `backing`), and when that was last checked.
+    #[cfg(windows)]
     cleared_windows: std::collections::HashMap<isize, (i32, i32)>,
+    #[cfg(windows)]
     cleared_at: Option<std::time::Instant>,
 
     reveal_in_tree: bool,
@@ -165,7 +169,9 @@ impl App {
             float_save_due: None,
             viewport_cmds: Vec::new(),
             drag_grab: None,
+            #[cfg(windows)]
             cleared_windows: Default::default(),
+            #[cfg(windows)]
             cleared_at: None,
 
             reveal_in_tree: false,
@@ -278,6 +284,11 @@ impl App {
 
     fn error_count(&self) -> u64 {
         self.scan.as_ref().map(|s| s.progress().errors).unwrap_or(0)
+    }
+
+    /// The window lets the desktop show through: the setting, where it is supported.
+    fn see_through(&self) -> bool {
+        SEE_THROUGH && self.settings.see_through
     }
 
     fn focus_parent(&self) -> Option<Arc<DirNode>> {
@@ -409,7 +420,7 @@ impl App {
             if i.consume_shortcut(&SC_PANELS) {
                 cmds.push(Cmd::TogglePanels);
             }
-            if i.consume_shortcut(&SC_SEE_THROUGH) {
+            if SEE_THROUGH && i.consume_shortcut(&SC_SEE_THROUGH) {
                 cmds.push(Cmd::ToggleSeeThrough);
             }
             if i.consume_shortcut(&SC_DOCK) {
@@ -524,20 +535,21 @@ impl App {
                     cmds.push(Cmd::ResetPanels);
                 }
                 ui.separator();
-                for (label, on, sc, cmd) in [
-                    (
-                        "Dock panels to the edges",
-                        self.settings.dock_panels,
-                        &SC_DOCK,
-                        Cmd::ToggleDock,
-                    ),
-                    (
+                let mut toggles = vec![(
+                    "Dock panels to the edges",
+                    self.settings.dock_panels,
+                    &SC_DOCK,
+                    Cmd::ToggleDock,
+                )];
+                if SEE_THROUGH {
+                    toggles.push((
                         "See-through window",
                         self.settings.see_through,
                         &SC_SEE_THROUGH,
                         Cmd::ToggleSeeThrough,
-                    ),
-                ] {
+                    ));
+                }
+                for (label, on, sc, cmd) in toggles {
                     let sc = ui.ctx().format_shortcut(sc);
                     if ui
                         .add(egui::Button::new(label).selected(on).shortcut_text(sc))
@@ -859,6 +871,9 @@ impl App {
                         self.settings.save();
                     }
                     ui.end_row();
+                    if !SEE_THROUGH {
+                        return;
+                    }
                     ui.label("See-through window");
                     if ui
                         .checkbox(&mut self.settings.see_through, "")
@@ -890,7 +905,9 @@ impl App {
                     None => ui.weak("Drawing without the GPU renderer, so blur is off."),
                 };
                 ui.add_space(10.0);
-                ui.weak("Settings are saved in %APPDATA%\\DiskTreemap\\settings.json.");
+                if let Some(p) = crate::settings::path() {
+                    ui.weak(format!("Settings are saved in {}.", p.display()));
+                }
                 ui.weak(format!("Disk Treemap {}", env!("CARGO_PKG_VERSION")));
             });
         self.show_settings = open;
@@ -993,6 +1010,7 @@ fn drive_row(ui: &mut egui::Ui, d: &Drive, width: f32) -> egui::Response {
         .on_hover_text(format!("Scan {}", d.root.display()))
 }
 
+#[cfg(windows)]
 fn open_in_explorer(p: &Path) {
     use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new("explorer.exe")
@@ -1000,9 +1018,33 @@ fn open_in_explorer(p: &Path) {
         .spawn();
 }
 
+/// Show `p` in the file manager. Under WSL that is Windows' File Explorer, when the path has a
+/// Windows name (`wslpath -w`); otherwise whatever `xdg-open` opens for its folder.
+#[cfg(not(windows))]
+fn open_in_explorer(p: &Path) {
+    use std::process::Command;
+    if std::env::var_os("WSL_DISTRO_NAME").is_some() {
+        if let Ok(out) = Command::new("wslpath").arg("-w").arg(p).output() {
+            let win = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if out.status.success() && !win.is_empty() {
+                let _ = Command::new("explorer.exe")
+                    .arg(format!("/select,{win}"))
+                    .spawn();
+                return;
+            }
+        }
+    }
+    let dir = if p.is_dir() {
+        p
+    } else {
+        p.parent().unwrap_or(p)
+    };
+    let _ = Command::new("xdg-open").arg(dir).spawn();
+}
+
 impl eframe::App for App {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        if self.settings.see_through {
+        if self.see_through() {
             [0.0; 4]
         } else {
             visuals.panel_fill.to_normalized_gamma_f32()
@@ -1016,7 +1058,7 @@ impl eframe::App for App {
         }
         self.resolve_pending_focus();
         style::set_panel_opacity(self.settings.panel_opacity);
-        style::set_window_opacity(if self.settings.see_through {
+        style::set_window_opacity(if self.see_through() {
             self.settings.window_opacity
         } else {
             1.0
@@ -1034,7 +1076,8 @@ impl eframe::App for App {
         // See-through: make the surface Windows puts under each window transparent once the
         // window is visible, and again after it is resized. Windows are shown after their first
         // frame and the panels' windows open later, so keep checking until each has been done.
-        if self.settings.see_through {
+        #[cfg(windows)]
+        if self.see_through() {
             const EVERY: Duration = Duration::from_millis(200);
             let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
             if since >= EVERY {
@@ -1076,7 +1119,7 @@ impl eframe::App for App {
                 let finished = !self.scanning();
                 let blur =
                     Some(self.settings.panel_blur).filter(|r| *r > 0.0 && self.renderer.is_some());
-                let gpu_fade = (self.settings.see_through && self.renderer.is_some())
+                let gpu_fade = (self.see_through() && self.renderer.is_some())
                     .then_some(self.settings.window_opacity);
                 if self.settings.dock_panels {
                     // Along the edges; the treemap gets what is left.
