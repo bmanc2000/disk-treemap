@@ -1,5 +1,5 @@
 # Build and development tasks. Needs Task (https://taskfile.dev):
-#   Windows: winget install Task.Task
+#   Windows: winget install Task.Task (and for `task installer`: winget install JRSoftware.InnoSetup)
 #   Ubuntu:  scripts/setup-ubuntu.sh (installs it with everything else)
 # Then `task --list`. Pass arguments to the app after `--`, e.g. `task run -- C:\Users`.
 version: "3"
@@ -86,6 +86,19 @@ tasks:
         platforms: [windows]
       - cmd: bash scripts/install-linux.sh
         platforms: [linux]
+
+  installer:
+    desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6"
+    platforms: [windows]
+    deps: [build:release]
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1
+
+  icon:
+    desc: "Windows: redraw assets/icon.png and icon.ico (scripts/make-icon.ps1)"
+    platforms: [windows]
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1
 
   uninstall:
     desc: Remove the installed app

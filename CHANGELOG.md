@@ -14,6 +14,22 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
   - "Show in File Explorer" opens Windows' File Explorer under WSL.
 - `Taskfile.yml` for the common steps: build, run, check, clean, install and release.
 - CI builds and tests on Ubuntu too.
+- A Windows installer, `disk-treemap-<version>-setup.exe`.
+  - It installs for the current user without admin rights, or for all users, and needs no
+    PowerShell.
+  - It adds Start-menu and Apps & features entries, and optionally "Open in Disk Treemap" on the
+    right-click menu.
+  - Releases are code-signed once signing is configured; see docs/RELEASING.md.
+- A new app icon on every window, the exe, the installer and the Linux desktop entry.
+
+### Changed
+- Panels work like dock windows.
+  - The Explorer and Details panels dock beside the treemap instead of floating over it.
+  - The float button in a panel's title bar (or a double-click on the title) moves the panel into a
+    window of its own. That window stays above the main one, and its button docks the panel again.
+  - The command bar and status are a regular toolbar and status bar.
+  - The drag-to-move overlays, the dock-to-edges toggle (Ctrl+D) and the panel opacity setting
+    are gone. The blur setting now applies to the treemap's tooltip.
 
 ## [0.2.0] - 2026-12-12
 

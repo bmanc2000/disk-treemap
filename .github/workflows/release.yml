@@ -47,28 +47,71 @@ jobs:
         run: cargo test --workspace
       - name: Build
         run: cargo build --workspace --release
+      # Code signing is optional: it runs once the repository has the Azure Artifact Signing
+      # (formerly Trusted Signing) variables SIGNING_ENDPOINT, SIGNING_ACCOUNT and SIGNING_PROFILE
+      # and secrets AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET. Signed files don't
+      # trip browser and SmartScreen warnings. See docs/RELEASING.md.
+      - name: Sign the app
+        if: vars.SIGNING_ACCOUNT != ''
+        uses: Azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: target/release
+          files-folder-filter: exe,dll
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -OutDir dist
+      - name: Sign the installer
+        if: vars.SIGNING_ACCOUNT != ''
+        uses: Azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
       - name: Package
         shell: pwsh
         run: |
           $tag = $env:RELEASE_TAG
+          # The portable zip: the app and preview DLL, with the PowerShell install scripts.
           $name = "disk-treemap-$tag-windows-x64"
           $stage = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Force "$stage\target\release", "$stage\scripts" | Out-Null
           Copy-Item target\release\disk-treemap.exe, target\release\dtm_preview.dll "$stage\target\release"
           Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts"
           Copy-Item README.md, LICENSE $stage
-          Compress-Archive -Path "$stage\*" -DestinationPath "$name.zip"
-          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
-          "ASSET=$name" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\$name.zip"
+          Push-Location dist
+          Get-ChildItem -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object {
+            (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower() + "  " + $_.Name
+          } | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
           "TAG=$tag" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
           gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG "$env:ASSET.zip" "$env:ASSET.zip.sha256" --clobber
+            gh release upload $env:TAG @files --clobber
           } else {
-            gh release create $env:TAG "$env:ASSET.zip" "$env:ASSET.zip.sha256" --title "Disk Treemap $env:TAG" --notes-file (Join-Path $env:RUNNER_TEMP notes.md) --generate-notes
+            gh release create $env:TAG @files --title "Disk Treemap $env:TAG" --notes-file (Join-Path $env:RUNNER_TEMP notes.md) --generate-notes
           }

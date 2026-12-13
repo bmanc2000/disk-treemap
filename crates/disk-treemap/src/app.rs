@@ -1,7 +1,7 @@
-//! Application state, menu bar, commands and dialogs. The floating panels over the treemap are
-//! in `overlay`.
+//! Application state, menu bar, commands and dialogs. The toolbar, status bar and dock panels
+//! are in `panels`.
 
-mod overlay;
+mod panels;
 
 use crate::blur::GpuBlur;
 use crate::breakdown::Breakdown;
@@ -28,7 +28,6 @@ const SC_PANELS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Ke
 const SC_SEE_THROUGH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
 /// The see-through window is Windows-only (it relies on DirectComposition; see `backing`).
 const SEE_THROUGH: bool = cfg!(windows);
-const SC_DOCK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
 
 /// Identity of a directory node, stable for the lifetime of a scan.
 pub fn key(n: &Arc<DirNode>) -> usize {
@@ -84,7 +83,6 @@ pub enum Action {
 enum Cmd {
     OpenFolder,
     ToggleSeeThrough,
-    ToggleDock,
     Scan(PathBuf),
     Rescan,
     Cancel,
@@ -98,8 +96,8 @@ enum Cmd {
     ToggleDetails,
     /// Hide every panel, or show them all again if none is shown.
     TogglePanels,
-    /// Put every panel back in its default place.
-    ResetPanels,
+    /// Dock every floating panel in the main window again.
+    DockAll,
     Exit,
 }
 
@@ -114,15 +112,13 @@ pub struct App {
     breakdown: Breakdown,
     /// The graphics adapter, when the wgpu renderer (and so the blur) is available.
     renderer: Option<String>,
-    /// Where each panel's own window was created, indexed by `PanelKind::index`. Kept fixed
+    /// Where each floating panel's window was created, indexed by `Dock::index`. Kept fixed
     /// while the window is open so egui doesn't move it back.
-    float_spawn: [Option<[f32; 4]>; 4],
+    float_spawn: [Option<[f32; 4]>; 2],
     /// A panel window moved or was resized: save the settings once it settles.
     float_save_due: Option<std::time::Instant>,
     /// Commands from keyboard shortcuts pressed in a panel's own window.
     viewport_cmds: Vec<Cmd>,
-    /// Where a panel being dragged was grabbed, relative to its top-left corner.
-    drag_grab: Option<egui::Vec2>,
     /// Windows whose backing surface has been made transparent, and at what size (see
     /// `backing`), and when that was last checked.
     #[cfg(windows)]
@@ -168,7 +164,6 @@ impl App {
             float_spawn: Default::default(),
             float_save_due: None,
             viewport_cmds: Vec::new(),
-            drag_grab: None,
             #[cfg(windows)]
             cleared_windows: Default::default(),
             #[cfg(windows)]
@@ -291,6 +286,42 @@ impl App {
         SEE_THROUGH && self.settings.see_through
     }
 
+    /// Windows housekeeping for the panels' windows and the see-through window (see `backing`):
+    /// make the main window the owner of each floating panel's window, and with see-through on,
+    /// make the surface Windows puts under each window transparent, once the window is visible
+    /// and again after it is resized. Windows are shown after their first frame and panels'
+    /// windows open later, so this keeps looking until each one has been done.
+    #[cfg(windows)]
+    fn tend_windows(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        const EVERY: Duration = Duration::from_millis(200);
+        let floating = panels::Dock::ALL
+            .into_iter()
+            .filter(|d| self.is_shown(*d) && self.is_floating(*d))
+            .count();
+        if floating == 0 && !self.see_through() {
+            return;
+        }
+        let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
+        if since < EVERY {
+            // Too soon to look again (say, mid-resize): come back when it's time.
+            ctx.request_repaint_after(EVERY - since);
+            return;
+        }
+        self.cleared_at = Some(std::time::Instant::now());
+        let main = match frame.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => return,
+        };
+        let mut visible = crate::backing::own_panel_windows(main);
+        if self.see_through() {
+            visible = crate::backing::clear_windows(&mut self.cleared_windows);
+        }
+        if visible < 1 + floating {
+            ctx.request_repaint_after(EVERY);
+        }
+    }
+
     fn focus_parent(&self) -> Option<Arc<DirNode>> {
         self.focus
             .as_ref()
@@ -371,17 +402,12 @@ impl App {
                 self.settings.show_details = !self.settings.show_details;
                 self.settings.save();
             }
-            Cmd::ResetPanels => {
-                self.settings.panel_offsets = Default::default();
+            Cmd::DockAll => {
                 self.dock_all();
                 self.settings.save();
             }
             Cmd::ToggleSeeThrough => {
                 self.settings.see_through = !self.settings.see_through;
-                self.settings.save();
-            }
-            Cmd::ToggleDock => {
-                self.settings.dock_panels = !self.settings.dock_panels;
                 self.settings.save();
             }
             Cmd::TogglePanels => {
@@ -422,9 +448,6 @@ impl App {
             }
             if SEE_THROUGH && i.consume_shortcut(&SC_SEE_THROUGH) {
                 cmds.push(Cmd::ToggleSeeThrough);
-            }
-            if i.consume_shortcut(&SC_DOCK) {
-                cmds.push(Cmd::ToggleDock);
             }
         });
     }
@@ -512,9 +535,9 @@ impl App {
                     }
                 }
                 let all = if show_tree || show_details {
-                    "Hide all panels"
+                    "Hide both panels"
                 } else {
-                    "Show all panels"
+                    "Show both panels"
                 };
                 let sc = ui.ctx().format_shortcut(&SC_PANELS);
                 if ui.add(egui::Button::new(all).shortcut_text(sc)).clicked() {
@@ -522,40 +545,29 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        self.settings.panel_offsets != Default::default()
-                            || self.settings.floating != Default::default(),
-                        egui::Button::new("Reset panel positions"),
+                        self.settings.floating != Default::default(),
+                        egui::Button::new("Dock all panels"),
                     )
                     .on_hover_text(
-                        "Panels can be dragged by their background, or out of the window into \
-                         windows of their own. This puts them all back.",
+                        "A panel floats in a window of its own with the button in its title bar \
+                         (or double-click the title). This docks them all again.",
                     )
                     .clicked()
                 {
-                    cmds.push(Cmd::ResetPanels);
+                    cmds.push(Cmd::DockAll);
                 }
-                ui.separator();
-                let mut toggles = vec![(
-                    "Dock panels to the edges",
-                    self.settings.dock_panels,
-                    &SC_DOCK,
-                    Cmd::ToggleDock,
-                )];
                 if SEE_THROUGH {
-                    toggles.push((
-                        "See-through window",
-                        self.settings.see_through,
-                        &SC_SEE_THROUGH,
-                        Cmd::ToggleSeeThrough,
-                    ));
-                }
-                for (label, on, sc, cmd) in toggles {
-                    let sc = ui.ctx().format_shortcut(sc);
+                    ui.separator();
+                    let sc = ui.ctx().format_shortcut(&SC_SEE_THROUGH);
                     if ui
-                        .add(egui::Button::new(label).selected(on).shortcut_text(sc))
+                        .add(
+                            egui::Button::new("See-through window")
+                                .selected(self.settings.see_through)
+                                .shortcut_text(sc),
+                        )
                         .clicked()
                     {
-                        cmds.push(cmd);
+                        cmds.push(Cmd::ToggleSeeThrough);
                     }
                 }
                 ui.separator();
@@ -843,21 +855,7 @@ impl App {
                 }
                 ui.add_space(6.0);
                 egui::Grid::new("panel-look").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                    ui.label("Panel opacity");
-                    let r = ui
-                        .add(
-                            egui::Slider::new(&mut self.settings.panel_opacity, 0.5..=1.0)
-                                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
-                                .custom_parser(|s| {
-                                    s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
-                                }),
-                        )
-                        .on_hover_text("How solid the floating panels are. Lower lets more of the treemap show through.");
-                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        self.settings.save();
-                    }
-                    ui.end_row();
-                    ui.label("Background blur");
+                    ui.label("Tooltip blur");
                     let r = ui
                         .add_enabled(
                             self.renderer.is_some(),
@@ -865,7 +863,7 @@ impl App {
                                 .suffix(" pt")
                                 .fixed_decimals(0),
                         )
-                        .on_hover_text("How much the treemap behind the panels is blurred. 0 turns it off.")
+                        .on_hover_text("How much the treemap behind the tooltip is blurred. 0 turns it off.")
                         .on_disabled_hover_text("Blur needs the GPU renderer, which isn't available.");
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
                         self.settings.save();
@@ -1057,7 +1055,6 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         self.resolve_pending_focus();
-        style::set_panel_opacity(self.settings.panel_opacity);
         style::set_window_opacity(if self.see_through() {
             self.settings.window_opacity
         } else {
@@ -1073,35 +1070,8 @@ impl eframe::App for App {
             self.title = title;
         }
 
-        // See-through: make the surface Windows puts under each window transparent once the
-        // window is visible, and again after it is resized. Windows are shown after their first
-        // frame and the panels' windows open later, so keep checking until each has been done.
         #[cfg(windows)]
-        if self.see_through() {
-            const EVERY: Duration = Duration::from_millis(200);
-            let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
-            if since >= EVERY {
-                let visible = crate::backing::clear_windows(&mut self.cleared_windows);
-                self.cleared_at = Some(std::time::Instant::now());
-                // The main window, and the panels' windows that are open.
-                let f = self.settings.floating;
-                let windows = 1 + [
-                    f.command_bar.is_some(),
-                    f.explorer.is_some() && self.settings.show_tree,
-                    f.details.is_some() && self.settings.show_details,
-                    f.status.is_some(),
-                ]
-                .iter()
-                .filter(|open| **open)
-                .count();
-                if visible < windows {
-                    ctx.request_repaint_after(EVERY);
-                }
-            } else {
-                // Too soon to look again (say, mid-resize): come back when it's time.
-                ctx.request_repaint_after(EVERY - since);
-            }
-        }
+        self.tend_windows(&ctx, _frame);
 
         let mut actions = Vec::new();
         let mut cmds = Vec::new();
@@ -1112,49 +1082,35 @@ impl eframe::App for App {
             .frame(egui::Frame::side_top_panel(ui.style()).fill(fill))
             .show(ui, |ui| self.menu_bar(ui, &mut cmds));
 
+        self.toolbar(ui, &mut actions, &mut cmds);
+        self.status_bar(ui, &mut cmds);
         match (self.root.clone(), self.focus.clone()) {
             (Some(root), Some(focus)) => {
-                // The treemap fills the window and the panels float over it, unless they are
-                // docked along the edges.
+                // The docked panels beside the treemap, which gets what is left.
                 let finished = !self.scanning();
                 let blur =
                     Some(self.settings.panel_blur).filter(|r| *r > 0.0 && self.renderer.is_some());
                 let gpu_fade = (self.see_through() && self.renderer.is_some())
                     .then_some(self.settings.window_opacity);
-                if self.settings.dock_panels {
-                    // Along the edges; the treemap gets what is left.
-                    self.edge_panels(ui, &root, &focus, &mut actions, &mut cmds);
-                }
-                let map = egui::CentralPanel::no_frame()
-                    .show(ui, |ui| {
-                        self.treemap.show(
-                            ui,
-                            &focus,
-                            finished,
-                            self.selection.as_ref(),
-                            blur,
-                            gpu_fade,
-                            &mut actions,
-                        );
-                    })
-                    .response
-                    .rect;
-                let backdrop = blur.map(|r| self.treemap.backdrop(&ctx, r));
-                self.overlays(
-                    &ctx,
-                    map,
-                    &root,
-                    &focus,
-                    backdrop.as_ref(),
-                    &mut actions,
-                    &mut cmds,
-                );
+                self.docked_panels(ui, &root, &focus, &mut actions);
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    self.treemap.show(
+                        ui,
+                        &focus,
+                        finished,
+                        self.selection.as_ref(),
+                        blur,
+                        gpu_fade,
+                        &mut actions,
+                    );
+                });
+                self.floating_panels(&ctx, Some((&root, &focus)), &mut actions);
             }
             _ => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::central_panel(ui.style()).fill(fill))
                     .show(ui, |ui| self.empty_state(ui, &mut cmds));
-                self.floating_without_scan(&ctx, &mut cmds);
+                self.floating_panels(&ctx, None, &mut actions);
             }
         }
         cmds.append(&mut self.viewport_cmds);

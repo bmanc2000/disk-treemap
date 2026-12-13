@@ -8,8 +8,13 @@ An Explorer preview handler for folders (`dtm-preview`) is in progress and pause
 
 ## Download
 
-Get `disk-treemap-<version>-windows-x64.zip` from the
-[Releases](../../releases) page, unzip it and run `target\release\disk-treemap.exe`. What changed
+**Windows:** get `disk-treemap-<version>-setup.exe` from the [Releases](../../releases) page and
+run it. It installs for you alone (no admin rights) or for everyone, and adds a Start-menu entry
+and, optionally, "Open in Disk Treemap" on folders' and drives' right-click menus. Remove it from
+**Settings › Apps**. Until releases are code-signed, Windows may say "Windows protected your
+PC": choose **More info › Run anyway**. A portable zip is there too.
+
+**Linux / WSL2:** see [Linux and WSL2](#linux-and-wsl2). What changed
 in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
 [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -20,25 +25,20 @@ disk-treemap.exe [PATH] [--threads N]
 ```
 
 - Click a tile to select it, double-click to zoom in, use the breadcrumb or **Up** to go back.
-- The treemap fills the window; the Explorer (folder tree), details panel, command bar and status
-  sit on top of it. **Ctrl+B** shows or hides the Explorer, **Ctrl+I** the details panel, and
-  **Ctrl+\** all panels (also in the **View** menu and on the command bar).
-- Drag a panel by its background (or the dotted grip) to move it; **View › Reset panel positions**
-  puts them back. Positions are saved.
-- Drag a panel past the edge of the window, or click its pop-out button, to give it a window of
-  its own that you can place anywhere (on another monitor, say). Close that window to dock the
-  panel again; **View › Reset panel positions** docks all of them.
-- **Ctrl+D** (or the dock button on the command bar) docks the panels along the window's edges
-  instead, beside the treemap rather than over it: the command bar at the top, the Explorer on
-  the left, details on the right and the status at the bottom. Drag the Explorer's edge to resize it.
-- **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
+- The Explorer (folder tree) is docked on the left of the treemap and the details panel on the
+  right; drag the Explorer's edge to resize it. **Ctrl+B** shows or hides the Explorer,
+  **Ctrl+I** the details panel and **Ctrl+\\** both, from the **View** menu or the toolbar too.
+- Each panel's title bar has a button to float it in a window of its own (or double-click the
+  title), which you can put anywhere, on another monitor say. That window's button docks it again,
+  and closing the window hides the panel. **View › Dock all panels** docks them all.
+- On Windows, **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
   in **Settings › Window opacity**. The app draws with Direct3D 12 for this (set
   `WGPU_BACKEND=vulkan` to use Vulkan instead, without see-through).
 - The theme (light, dark or follow Windows), the tile colours (Vivid, Classic, Deep or
-  Colour-blind safe), the panels' opacity and the blur behind them are in
+  Colour-blind safe) and the blur behind the treemap's tooltip are in
   **Settings** (Ctrl+,). Blur needs the GPU renderer; Settings shows which graphics adapter is used.
 - The thread count (1 to 4 × logical cores) and the theme are in **Settings** and are saved.
-- "N unreadable" in the status pill lists the folders that could not be read.
+- "N unreadable" in the status bar lists the folders that could not be read.
 
 ## Build
 
@@ -79,11 +79,13 @@ Differences from Windows:
 - There is no see-through window and no Explorer preview handler.
 - Settings live in `~/.config/DiskTreemap`.
 
-## Install (optional)
+## Install from a build
 
+`task installer` builds the Windows installer into `target\installer` (it needs Inno Setup:
+`winget install JRSoftware.InnoSetup`). For development there are also scripts.
 `scripts\install.ps1` copies the binaries to `%ProgramFiles%\DiskTreemap` and registers the
 "Open in Disk Treemap" context-menu entry and the preview handler. Run it from an elevated
-PowerShell, from the repo root or the unzipped release folder:
+PowerShell, from the repo root or the unzipped portable release:
 
 ```powershell
 .\scripts\install.ps1            # release build
