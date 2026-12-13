@@ -23,6 +23,9 @@ disk-treemap.exe [PATH] [--threads N]
   **Ctrl+\** all panels (also in the **View** menu and on the command bar).
 - Drag a panel by its background (or the dotted grip) to move it; **View › Reset panel positions**
   puts them back. Positions are saved.
+- Drag a panel past the edge of the window, or click its pop-out button, to give it a window of
+  its own that you can place anywhere (on another monitor, say). Close that window to dock the
+  panel again; **View › Reset panel positions** docks all of them.
 - The theme (light, dark or follow Windows), the tile colours (Vivid, Classic, Deep or
   Colour-blind safe), the panels' opacity and the blur behind them are in
   **Settings** (Ctrl+,). Blur needs the GPU renderer; Settings shows which graphics adapter is used.

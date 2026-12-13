@@ -30,6 +30,19 @@ pub struct Settings {
     pub tile_colors: String,
     /// How far each floating panel has been dragged from its default place, in points.
     pub panel_offsets: PanelOffsets,
+    /// Panels moved out of the main window into windows of their own.
+    pub floating: FloatingPanels,
+}
+
+/// The screen rectangle ([x, y, width, height], points) of each panel that has a window of its
+/// own; `None` for a panel shown over the treemap.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FloatingPanels {
+    pub command_bar: Option<[f32; 4]>,
+    pub explorer: Option<[f32; 4]>,
+    pub details: Option<[f32; 4]>,
+    pub status: Option<[f32; 4]>,
 }
 
 /// Offsets of the floating panels from their default places.
@@ -57,6 +70,7 @@ impl Default for Settings {
             panel_blur: 16.0,
             tile_colors: "vivid".into(),
             panel_offsets: PanelOffsets::default(),
+            floating: FloatingPanels::default(),
         }
     }
 }
