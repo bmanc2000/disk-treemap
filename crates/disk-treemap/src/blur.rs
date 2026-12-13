@@ -24,7 +24,7 @@ const SLOTS: u64 = 8;
 
 /// Bytes per tile instance: a rectangle (4 × f32, points) and an sRGB colour (4 × u8).
 pub const INSTANCE_BYTES: usize = 20;
-const PANEL_UNIFORM_BYTES: u64 = 32;
+const PANEL_UNIFORM_BYTES: u64 = 48;
 
 /// The treemap as plain rectangles, ready to upload. Rebuilt when the layout or theme changes.
 #[derive(Default)]
@@ -58,8 +58,11 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// A shape that paints the blurred treemap inside `rect`, with rounded corners.
-    pub fn shape(&self, rect: Rect, corner: f32, slot: u32) -> Shape {
+    /// A shape that paints the blurred treemap inside `rect`, with rounded corners, tinted with
+    /// `tint` (the panel's own translucent fill, which is then left out of the frame). Blending
+    /// the two before the window's opacity is applied keeps a see-through window exactly that
+    /// see-through behind the panels.
+    pub fn shape(&self, rect: Rect, corner: f32, slot: u32, tint: egui::Color32) -> Shape {
         Shape::Callback(egui_wgpu::Callback::new_paint_callback(
             rect,
             PanelCallback {
@@ -67,6 +70,7 @@ impl Backdrop {
                 rect,
                 corner,
                 slot,
+                tint,
                 opacity: crate::style::window_opacity(),
             },
         ))
@@ -74,7 +78,8 @@ impl Backdrop {
 }
 
 /// Show `frame` with a blurred background when `backdrop` is given. The frame's shadow is drawn
-/// first, then the blur, then the frame's own (semi-transparent) fill, stroke and contents.
+/// first, then the blur tinted with the frame's own (semi-transparent) fill, then its stroke and
+/// contents.
 pub fn glass<R>(
     ui: &mut Ui,
     mut frame: Frame,
@@ -86,14 +91,17 @@ pub fn glass<R>(
         return frame.show(ui, add_contents);
     };
     let shadow = std::mem::replace(&mut frame.shadow, Shadow::NONE);
+    let tint = std::mem::replace(&mut frame.fill, egui::Color32::TRANSPARENT);
     let shadow_idx = ui.painter().add(Shape::Noop);
     let blur_idx = ui.painter().add(Shape::Noop);
     let r = frame.show(ui, add_contents);
     let rect = r.response.rect;
     ui.painter()
         .set(shadow_idx, shadow.as_shape(rect, frame.corner_radius));
-    ui.painter()
-        .set(blur_idx, b.shape(rect, frame.corner_radius.nw as f32, slot));
+    ui.painter().set(
+        blur_idx,
+        b.shape(rect, frame.corner_radius.nw as f32, slot, tint),
+    );
     r
 }
 
@@ -102,6 +110,8 @@ struct PanelCallback {
     rect: Rect,
     corner: f32,
     slot: u32,
+    /// The panel's fill, blended over the blur.
+    tint: egui::Color32,
     /// The window's opacity over the desktop.
     opacity: f32,
 }
@@ -124,16 +134,21 @@ impl CallbackTrait for PanelCallback {
         }
         let ppp = screen.pixels_per_point;
         let r = self.rect;
-        let data = f32_bytes(&[
-            r.min.x * ppp,
-            r.min.y * ppp,
-            r.max.x * ppp,
-            r.max.y * ppp,
-            screen.size_in_pixels[0] as f32,
-            screen.size_in_pixels[1] as f32,
-            self.corner * ppp,
-            if gpu.linear_output { 1.0 } else { 0.0 },
-        ]);
+        let data = f32_bytes(
+            &[
+                r.min.x * ppp,
+                r.min.y * ppp,
+                r.max.x * ppp,
+                r.max.y * ppp,
+                screen.size_in_pixels[0] as f32,
+                screen.size_in_pixels[1] as f32,
+                self.corner * ppp,
+                if gpu.linear_output { 1.0 } else { 0.0 },
+            ]
+            .into_iter()
+            .chain(self.tint.to_normalized_gamma_f32())
+            .collect::<Vec<_>>(),
+        );
         queue.write_buffer(
             &gpu.panel_uniform,
             self.slot.min(SLOTS as u32 - 1) as u64 * gpu.slot_stride,
@@ -766,7 +781,7 @@ fn fs() -> @location(0) vec4<f32> {
 "#;
 
 const PANEL_WGSL: &str = r#"
-struct U { rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32 };
+struct U { rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32, tint: vec4<f32> };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
@@ -787,9 +802,15 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var c = textureSampleLevel(src, samp, pos.xy / u.screen, 0.0).rgb;
+    // The tint is premultiplied sRGB, like egui's colours.
+    var tint = u.tint.rgb;
     if (u.linear > 0.5) {
         c = to_linear(c);
+        if (u.tint.a > 0.0) {
+            tint = to_linear(tint / u.tint.a) * u.tint.a;
+        }
     }
+    c = c * (1.0 - u.tint.a) + tint;
     // Rounded-rectangle coverage, anti-aliased over one pixel.
     let center = (u.rect.xy + u.rect.zw) * 0.5;
     let half_size = (u.rect.zw - u.rect.xy) * 0.5;

@@ -1033,24 +1033,29 @@ impl eframe::App for App {
         // See-through: make the surface Windows puts under each window transparent once the
         // window is visible, and again after it is resized. Windows are shown after their first
         // frame and the panels' windows open later, so keep checking until each has been done.
-        if self.settings.see_through
-            && self
-                .cleared_at
-                .is_none_or(|t| t.elapsed() > Duration::from_millis(200))
-        {
-            let visible = crate::backing::clear_windows(&mut self.cleared_windows);
-            self.cleared_at = Some(std::time::Instant::now());
-            let windows = 1 + [
-                self.settings.floating.command_bar,
-                self.settings.floating.explorer,
-                self.settings.floating.details,
-                self.settings.floating.status,
-            ]
-            .iter()
-            .filter(|r| r.is_some())
-            .count();
-            if visible < windows {
-                ctx.request_repaint_after(Duration::from_millis(200));
+        if self.settings.see_through {
+            const EVERY: Duration = Duration::from_millis(200);
+            let since = self.cleared_at.map_or(EVERY, |t| t.elapsed());
+            if since >= EVERY {
+                let visible = crate::backing::clear_windows(&mut self.cleared_windows);
+                self.cleared_at = Some(std::time::Instant::now());
+                // The main window, and the panels' windows that are open.
+                let f = self.settings.floating;
+                let windows = 1 + [
+                    f.command_bar.is_some(),
+                    f.explorer.is_some() && self.settings.show_tree,
+                    f.details.is_some() && self.settings.show_details,
+                    f.status.is_some(),
+                ]
+                .iter()
+                .filter(|open| **open)
+                .count();
+                if visible < windows {
+                    ctx.request_repaint_after(EVERY);
+                }
+            } else {
+                // Too soon to look again (say, mid-resize): come back when it's time.
+                ctx.request_repaint_after(EVERY - since);
             }
         }
 

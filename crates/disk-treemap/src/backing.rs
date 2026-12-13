@@ -37,15 +37,19 @@ pub fn clear_windows(done: &mut HashMap<isize, (i32, i32)>) -> usize {
                 continue;
             }
             let size = (r.right - r.left, r.bottom - r.top);
-            if done.insert(h.0 as isize, size) == Some(size) {
+            if done.get(&(h.0 as isize)) == Some(&size) {
                 continue;
             }
             let dc = GetDC(Some(h));
             if dc.is_invalid() {
                 continue;
             }
-            FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+            let filled = FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0)) != 0;
             ReleaseDC(Some(h), dc);
+            // Only once it worked, so a failure is tried again.
+            if filled {
+                done.insert(h.0 as isize, size);
+            }
         }
     }
     visible

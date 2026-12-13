@@ -478,16 +478,15 @@ fn tooltip(
         }
         .as_shape(r, 8.0),
     );
-    if let Some(b) = backdrop {
-        painter.add(b.shape(r, 8.0, SLOT_TOOLTIP));
-    }
-    painter.rect(
-        r,
-        8.0,
-        style::glass_fill(&v),
-        style::glass_stroke(&v),
-        StrokeKind::Inside,
-    );
+    // With a backdrop, the tint is blended into it (see `Backdrop::shape`).
+    let fill = match backdrop {
+        Some(b) => {
+            painter.add(b.shape(r, 8.0, SLOT_TOOLTIP, style::glass_fill(&v)));
+            Color32::TRANSPARENT
+        }
+        None => style::glass_fill(&v),
+    };
+    painter.rect(r, 8.0, fill, style::glass_stroke(&v), StrokeKind::Inside);
     let title_h = title.size().y;
     painter.galley(r.min + pad, title, v.strong_text_color());
     painter.galley(
