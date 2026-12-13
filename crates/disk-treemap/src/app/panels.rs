@@ -7,6 +7,7 @@ use super::{
     drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_SEE_THROUGH,
     SC_TREE, SC_UP, SEE_THROUGH,
 };
+use crate::blur::{self, Backdrop};
 use crate::icons::{self, Icon};
 use crate::settings::FloatingPanels;
 use crate::{style, tree};
@@ -237,10 +238,13 @@ impl App {
 
     /// The floating dock panels, each in a window of its own. `scan` is what there is to show:
     /// (root, focus), or nothing before the first scan.
+    /// `backdrop`, when the blur is on, frosts the panels' windows where they lie over the main
+    /// window.
     pub(super) fn floating_panels(
         &mut self,
         ctx: &egui::Context,
         scan: Option<(&Arc<DirNode>, &Arc<DirNode>)>,
+        backdrop: Option<&Backdrop>,
         actions: &mut Vec<Action>,
     ) {
         for dock in Dock::ALL {
@@ -256,7 +260,7 @@ impl App {
                 (Dock::Explorer, Some((root, _))) => {
                     let reveal = std::mem::take(&mut self.reveal_in_tree);
                     let size = format::bytes(root.size());
-                    self.floating_panel(ctx, dock, Some(size), |app, ui| {
+                    self.floating_panel(ctx, dock, Some(size), backdrop, |app, ui| {
                         app.explorer_contents(ui, root, reveal, actions);
                     });
                 }
@@ -264,7 +268,7 @@ impl App {
                     let finished = !self.scanning();
                     let totals = self.breakdown.get(focus, finished, ctx);
                     let sel = self.selection.clone();
-                    self.floating_panel(ctx, dock, None, |_, ui| {
+                    self.floating_panel(ctx, dock, None, backdrop, |_, ui| {
                         egui::ScrollArea::vertical().show(ui, |ui| match &sel {
                             Some(sel) => details(ui, sel, focus, totals.as_deref(), actions),
                             None => {
@@ -274,7 +278,7 @@ impl App {
                     });
                 }
                 (_, None) => {
-                    self.floating_panel(ctx, dock, None, |_, ui| {
+                    self.floating_panel(ctx, dock, None, None, |_, ui| {
                         ui.weak("Nothing scanned yet.");
                     });
                 }
@@ -289,6 +293,7 @@ impl App {
         ctx: &egui::Context,
         dock: Dock,
         info: Option<String>,
+        backdrop: Option<&Backdrop>,
         add_contents: impl FnOnce(&mut Self, &mut egui::Ui),
     ) {
         let Some(rect) = *dock.slot(&mut self.settings.floating) else {
@@ -316,7 +321,18 @@ impl App {
                 let mut keys = Vec::new();
                 self.shortcuts(ui.ctx(), &mut keys);
                 self.viewport_cmds.extend(keys);
-                let fill = style::see_through(ui.visuals().panel_fill);
+                // Frosted glass where the window is over the main one: the blurred treemap under
+                // it, tinted. Otherwise the plain panel colour.
+                let mut fill = style::see_through(ui.visuals().panel_fill);
+                let origin = ui.ctx().input(|i| i.viewport().inner_rect).map(|r| r.min);
+                if let (Some(b), Some(origin)) = (backdrop, origin) {
+                    let rect = ui.ctx().content_rect();
+                    let tint = style::glass_fill(ui.visuals());
+                    let slot = blur::SLOT_PANEL + dock.index() as u32;
+                    ui.painter()
+                        .add(b.shape_in(rect, 0.0, slot, tint, Some(origin)));
+                    fill = Color32::TRANSPARENT;
+                }
                 egui::CentralPanel::default()
                     .frame(
                         egui::Frame::central_panel(ui.style())

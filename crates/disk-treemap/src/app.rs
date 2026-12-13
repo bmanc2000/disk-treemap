@@ -1106,13 +1106,14 @@ impl eframe::App for App {
                         &mut actions,
                     );
                 });
-                self.floating_panels(&ctx, Some((&root, &focus)), &mut actions);
+                let backdrop = blur.map(|r| self.treemap.backdrop(&ctx, r));
+                self.floating_panels(&ctx, Some((&root, &focus)), backdrop.as_ref(), &mut actions);
             }
             _ => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::central_panel(ui.style()).fill(fill))
                     .show(ui, |ui| self.empty_state(ui, &mut cmds));
-                self.floating_panels(&ctx, None, &mut actions);
+                self.floating_panels(&ctx, None, None, &mut actions);
             }
         }
         cmds.append(&mut self.viewport_cmds);

@@ -366,11 +366,18 @@ impl TreemapView {
     }
 
     /// What the floating panels need to draw the treemap blurred behind them.
+    /// The blurred treemap for frosted shapes, from the main window's `ctx`.
     pub fn backdrop(&self, ctx: &egui::Context, radius: f32) -> Backdrop {
+        let size = ctx.content_rect().size();
+        let origin = ctx
+            .input(|i| i.viewport().inner_rect)
+            .map_or(egui::Pos2::ZERO, |r| r.min);
         Backdrop {
             scene: self.scene.clone(),
             radius,
             frame: ctx.cumulative_frame_nr(),
+            window: Rect::from_min_size(origin, size),
+            pixels_per_point: ctx.pixels_per_point(),
         }
     }
 
@@ -384,6 +391,12 @@ impl TreemapView {
             version: self.scene.version + 1,
             instances: Vec::with_capacity(self.tiles.len() * crate::blur::INSTANCE_BYTES),
         };
+        // The window's own background first, so the parts of a floating panel over the toolbar or
+        // the docked panels blur to their colour rather than to black.
+        scene.push(
+            Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(16384.0, 16384.0)),
+            v.panel_fill,
+        );
         scene.push(rect, v.extreme_bg_color);
         for t in self.tiles.iter().skip(1) {
             let r = to_rect(&t.rect);

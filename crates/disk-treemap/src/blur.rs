@@ -14,13 +14,15 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-/// Slots for per-draw data, one per frosted shape that can be on screen at once: the tooltip.
+/// Slots for per-draw data, one per frosted shape that can be on screen at once: the tooltip,
+/// and each floating panel's window (`SLOT_PANEL + Dock::index`).
 pub const SLOT_TOOLTIP: u32 = 0;
-const SLOTS: u64 = 2;
+pub const SLOT_PANEL: u32 = 1;
+const SLOTS: u64 = 4;
 
 /// Bytes per tile instance: a rectangle (4 × f32, points) and an sRGB colour (4 × u8).
 pub const INSTANCE_BYTES: usize = 20;
-const PANEL_UNIFORM_BYTES: u64 = 48;
+const PANEL_UNIFORM_BYTES: u64 = 64;
 
 /// The treemap as plain rectangles, ready to upload. Rebuilt when the layout or theme changes.
 #[derive(Default)]
@@ -43,14 +45,19 @@ impl Scene {
     }
 }
 
-/// What a panel needs to draw a blurred background this frame.
+/// What a frosted shape needs to draw the blurred treemap behind it this frame.
 #[derive(Clone)]
 pub struct Backdrop {
     pub scene: Arc<Scene>,
     /// Blur radius in points.
     pub radius: f32,
-    /// egui's frame number: the blur is rendered once per frame, by the first panel drawn.
+    /// The main window's frame number: the blur is rendered once per frame, by whichever
+    /// frosted shape (in whichever window) is drawn first.
     pub frame: u64,
+    /// The main window's client area: its size in points, and where it is on the screen.
+    pub window: Rect,
+    /// The main window's pixels per point.
+    pub pixels_per_point: f32,
 }
 
 impl Backdrop {
@@ -59,6 +66,20 @@ impl Backdrop {
     /// the two before the window's opacity is applied keeps a see-through window exactly that
     /// see-through behind the panels.
     pub fn shape(&self, rect: Rect, corner: f32, slot: u32, tint: egui::Color32) -> Shape {
+        self.shape_in(rect, corner, slot, tint, None)
+    }
+
+    /// Like [`Self::shape`], for a shape in another window (a floating panel's) whose client
+    /// area starts at `window_origin` on the screen (points). Where that window lies over the
+    /// main one, it shows the blurred treemap under it; elsewhere, the tint, solid.
+    pub fn shape_in(
+        &self,
+        rect: Rect,
+        corner: f32,
+        slot: u32,
+        tint: egui::Color32,
+        window_origin: Option<egui::Pos2>,
+    ) -> Shape {
         Shape::Callback(egui_wgpu::Callback::new_paint_callback(
             rect,
             PanelCallback {
@@ -68,6 +89,7 @@ impl Backdrop {
                 slot,
                 tint,
                 opacity: crate::style::window_opacity(),
+                offset: window_origin.map_or(egui::Vec2::ZERO, |o| o - self.window.min),
             },
         ))
     }
@@ -82,6 +104,9 @@ struct PanelCallback {
     tint: egui::Color32,
     /// The window's opacity over the desktop.
     opacity: f32,
+    /// Where the drawing window's client area is relative to the main window's (points): zero
+    /// in the main window.
+    offset: egui::Vec2,
 }
 
 impl CallbackTrait for PanelCallback {
@@ -98,9 +123,12 @@ impl CallbackTrait for PanelCallback {
         };
         if gpu.rendered_frame != Some(self.backdrop.frame) {
             gpu.rendered_frame = Some(self.backdrop.frame);
-            gpu.render(device, queue, encoder, screen, &self.backdrop);
+            gpu.render(device, queue, encoder, &self.backdrop);
         }
+        // `screen` is the window being drawn; the blurred texture covers the main window.
         let ppp = screen.pixels_per_point;
+        let main_ppp = self.backdrop.pixels_per_point;
+        let main_px = self.backdrop.window.size() * main_ppp;
         let r = self.rect;
         let data = f32_bytes(
             &[
@@ -108,13 +136,14 @@ impl CallbackTrait for PanelCallback {
                 r.min.y * ppp,
                 r.max.x * ppp,
                 r.max.y * ppp,
-                screen.size_in_pixels[0] as f32,
-                screen.size_in_pixels[1] as f32,
+                main_px.x,
+                main_px.y,
                 self.corner * ppp,
                 if gpu.linear_output { 1.0 } else { 0.0 },
             ]
             .into_iter()
             .chain(self.tint.to_normalized_gamma_f32())
+            .chain([self.offset.x, self.offset.y, 1.0 / ppp, main_ppp])
             .collect::<Vec<_>>(),
         );
         queue.write_buffer(
@@ -446,10 +475,15 @@ impl GpuBlur {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        screen: &ScreenDescriptor,
         backdrop: &Backdrop,
     ) {
-        let ppp = screen.pixels_per_point;
+        // Always the main window's size, whichever window asked for the blur.
+        let ppp = backdrop.pixels_per_point;
+        let window_px = backdrop.window.size() * ppp;
+        let window_px = [
+            (window_px.x.round() as u32).max(1),
+            (window_px.y.round() as u32).max(1),
+        ];
         let blur_px = backdrop.radius * ppp;
         // A strong blur hides detail anyway, so it can run on a smaller texture.
         let scale = if blur_px >= 24.0 {
@@ -459,10 +493,7 @@ impl GpuBlur {
         } else {
             1
         };
-        let size = [
-            (screen.size_in_pixels[0] / scale).max(1),
-            (screen.size_in_pixels[1] / scale).max(1),
-        ];
+        let size = [(window_px[0] / scale).max(1), (window_px[1] / scale).max(1)];
         if size != self.size {
             self.size = size;
             self.targets = [make_target(device, size), make_target(device, size)];
@@ -495,10 +526,7 @@ impl GpuBlur {
             self.instance_count = scene.count();
         }
 
-        let screen_pts = [
-            screen.size_in_pixels[0] as f32 / ppp,
-            screen.size_in_pixels[1] as f32 / ppp,
-        ];
+        let screen_pts = [backdrop.window.width(), backdrop.window.height()];
         queue.write_buffer(
             &self.tile_uniform,
             0,
@@ -749,7 +777,13 @@ fn fs() -> @location(0) vec4<f32> {
 "#;
 
 const PANEL_WGSL: &str = r#"
-struct U { rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32, tint: vec4<f32> };
+// rect: the shape (pixels of the window drawn to). screen: the main window's size (pixels).
+// offset: the drawn window's client origin relative to the main window's (points); inv_ppp: 1 /
+// the drawn window's pixels per point; main_ppp: the main window's.
+struct U {
+    rect: vec4<f32>, screen: vec2<f32>, radius: f32, linear: f32, tint: vec4<f32>,
+    offset: vec2<f32>, inv_ppp: f32, main_ppp: f32,
+};
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: U;
@@ -769,7 +803,10 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    var c = textureSampleLevel(src, samp, pos.xy / u.screen, 0.0).rgb;
+    // This pixel's place in the main window, where the blurred texture was rendered.
+    let uv = (pos.xy * u.inv_ppp + u.offset) * u.main_ppp / u.screen;
+    let over_main = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
+    var c = textureSampleLevel(src, samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
     // The tint is premultiplied sRGB, like egui's colours.
     var tint = u.tint.rgb;
     if (u.linear > 0.5) {
@@ -778,7 +815,12 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             tint = to_linear(tint / u.tint.a) * u.tint.a;
         }
     }
-    c = c * (1.0 - u.tint.a) + tint;
+    if (over_main) {
+        c = c * (1.0 - u.tint.a) + tint;
+    } else if (u.tint.a > 0.0) {
+        // Off the main window there's nothing to blur: the tint, solid.
+        c = tint / u.tint.a;
+    }
     // Rounded-rectangle coverage, anti-aliased over one pixel.
     let center = (u.rect.xy + u.rect.zw) * 0.5;
     let half_size = (u.rect.zw - u.rect.xy) * 0.5;
