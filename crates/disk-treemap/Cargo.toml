@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-dtm-core = { version = "0.1.0", path = "../dtm-core" }
-dtm-layout = { version = "0.1.0", path = "../dtm-layout" }
+dtm-core = { path = "../dtm-core" }
+dtm-layout = { path = "../dtm-layout" }
 eframe = "0.38.0"
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }
