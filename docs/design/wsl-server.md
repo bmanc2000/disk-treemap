@@ -110,7 +110,20 @@ Measured 2026-12-14 on WSL 2.7.14 (WSLg 1.0.73), Ubuntu 24.04, Windows 11.
 | Scan `~` (320k files, 48k folders, 20 GB) inside WSL | **0.04 s** (warm cache) |
 | Same folder from Windows through `\\wsl.localhost` | **5.2 s**, about 130× slower |
 | Scan `/usr` (51k files) inside WSL / through `\\wsl.localhost` | 0.01–0.04 s / 0.7 s |
-| Detached process after `wsl.exe` exits | IDLE_RESULT |
+| Detached process after `wsl.exe` exits | keeps running, and keeps the distro running (still up after 6 minutes, with systemd enabled) |
+| Distro with nothing running in it | stops within 15 s of the last `wsl.exe` session ending |
+
+What this means for the design:
+
+- **The resident server works**, but it also keeps the distro, and its memory, up while it runs.
+  So the server's idle timeout is what lets the distro stop: keep it short (a few minutes), and
+  exit at once when the distro has no other users would be better still (later).
+- **`connect` must not exit before the server has detached.** In the first try, a shell that
+  started a detached process and exited at once lost it: WSL ended the session before `setsid`
+  had finished. `connect` waits until the server's socket answers.
+- **Scans are so fast natively** that the cached scan matters less than expected: a warm scan
+  of 320k files takes 0.04 s. Caching still saves the cold first scan and keeps a rescan's
+  state, so it stays in Phase 4, but it's not on the critical path.
 
 The `/usr` counts differ slightly because the native scan stays on one filesystem, while the
 Windows scan also walked into the drivers WSL mounts at `/usr/lib/wsl`.
