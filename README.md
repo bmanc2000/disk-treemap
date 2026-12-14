@@ -15,11 +15,7 @@ right-click menus. Remove it from
 **Settings › Apps**. Until releases are code-signed, Windows may say "Windows protected your
 PC": choose **More info › Run anyway**. A portable zip is there too.
 
-**Ubuntu 24.04 or newer, including WSL2:** get `disk-treemap_<version>_amd64.deb` from the same
-page and install it with `sudo apt install ./disk-treemap_<version>_amd64.deb`. apt brings in the
-libraries it needs. Then run `disk-treemap`, or pick it from the menu; under WSLg it is in the
-Windows Start menu. Remove it with `sudo apt remove disk-treemap`. What changed
-in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Usage
@@ -40,8 +36,7 @@ disk-treemap.exe [PATH] [--threads N]
   lights up, and letting go docks it. The title bar's float/dock button (or a double-click on the
   title) does the same, and its close button hides the panel. **View › Dock all panels** docks them
   all. Where a floating panel is over the main window, its background is the treemap behind it,
-  frosted. (On Linux, a floating panel moves with its window's title bar, has no frosting and docks
-  with its button.)
+  frosted.
 - On Windows, **Ctrl+T** (or the see-through button) lets the desktop show through the window; set how much
   in **Settings › Window opacity**. The app draws with Direct3D 12 for this (set
   `WGPU_BACKEND=vulkan` to use Vulkan instead, without see-through).
@@ -67,30 +62,13 @@ task clean           # delete target/ to reclaim space (it grows to several GB)
 Binaries land in `target\release`: `disk-treemap.exe` (the app) and `dtm_preview.dll`
 (the preview handler).
 
-## Linux and WSL2
+## WSL distros
 
-The app also builds and runs on Ubuntu 24.04 and 26.04, including under WSL2 (WSLg shows its
-window on the Windows desktop). To install a release, use the `.deb` (see [Download](#download)).
-To build it, from a checkout, in the Ubuntu shell:
-
-```bash
-bash scripts/setup-ubuntu.sh   # system packages, Rust and Task; run once
-. ~/.cargo/env
-task build:release
-task run:release -- /home      # or any folder
-task install                   # ~/.local/bin/disk-treemap, plus a Start-menu entry under WSLg
-task deb                       # or build the .deb (target/debian)
-```
-
-A checkout on a Windows drive (`/mnt/c/...`) builds into `~/.cache/disk-treemap/target`,
-because building over `/mnt` is slow and would share `target/` with Windows.
-
-Differences from Windows:
-- The drive picker lists mounted filesystems (`/`, `/mnt/c`, ...).
-- A scan stays on the filesystem it started on, like `du -x`, so scanning `/` doesn't wander
-  into `/proc`, `/sys` or the Windows drives.
-- There is no see-through window and no Explorer preview handler.
-- Settings live in `~/.config/DiskTreemap`.
+Version 2.0 (in progress) scans WSL distros from the Windows app, through a small server that
+runs inside the distro, so a distro's files are read at native speed rather than through
+`\\wsl.localhost`. The design and progress are in
+[docs/design/wsl-server.md](docs/design/wsl-server.md). The Linux version of the app, and its
+`.deb`, ended with 1.1.1.
 
 ## Install from a build
 

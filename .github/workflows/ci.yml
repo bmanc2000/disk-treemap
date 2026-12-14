@@ -41,7 +41,8 @@ jobs:
         run: ./scripts/build-installer.ps1
 
   linux:
-    # The Linux build (Ubuntu 24.04, as under WSL2). See scripts/setup-ubuntu.sh.
+    # The scanner's Linux side (one filesystem, /proc/mounts), which the WSL server runs on. The
+    # app itself is Windows-only from 2.0: see docs/design/wsl-server.md.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -50,13 +51,6 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy -p dtm-core --all-targets
       - name: Test
-        run: cargo test --workspace
-      - name: Release build
-        run: cargo build --workspace --release
-      - name: Debian package
-        run: |
-          cargo install cargo-deb --locked
-          cargo deb -p disk-treemap --no-build
-          ls -l target/debian
+        run: cargo test -p dtm-core

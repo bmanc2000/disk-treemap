@@ -34,6 +34,7 @@ fn totals_are_aggregated_up_the_tree() {
             ScanOptions {
                 threads,
                 time_limit: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -64,6 +65,7 @@ fn uses_requested_number_of_threads() {
         ScanOptions {
             threads: 3,
             time_limit: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -89,6 +91,7 @@ fn many_dirs_parallel_matches_single_thread() {
         ScanOptions {
             threads: 1,
             time_limit: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -97,6 +100,7 @@ fn many_dirs_parallel_matches_single_thread() {
         ScanOptions {
             threads: 16,
             time_limit: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -121,6 +125,7 @@ fn cancel_stops_the_scan() {
         ScanOptions {
             threads: 2,
             time_limit: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -139,6 +144,7 @@ fn zero_time_limit_times_out() {
         ScanOptions {
             threads: 2,
             time_limit: Some(Duration::ZERO),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -197,4 +203,75 @@ fn rescan_brings_a_subtree_up_to_date() {
         .iter()
         .any(|c| std::sync::Arc::ptr_eq(c, &x)));
     assert_eq!(x.path(), dir.path().join("x"));
+}
+
+/// What the WSL server and client do, in one process: an observer hears each folder as it's
+/// listed and rebuilds the tree with `DirNode`'s public calls. The copy must match the scan.
+#[test]
+fn an_observer_can_mirror_the_tree() {
+    use dtm_core::{DirNode, ScanObserver};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    /// Keyed by the scanned folder's address: the mirror folder that stands for it.
+    struct Mirror {
+        nodes: Mutex<HashMap<usize, Arc<DirNode>>>,
+        root: Arc<DirNode>,
+    }
+    impl ScanObserver for Mirror {
+        fn listed(&self, dir: &Arc<DirNode>) {
+            let mut nodes = self.nodes.lock().unwrap();
+            // A folder is always heard of before its subfolders, so its mirror exists already.
+            let copy = match dir.parent() {
+                None => self.root.clone(),
+                Some(_) => nodes[&(Arc::as_ptr(dir) as usize)].clone(),
+            };
+            let kids: Vec<Arc<DirNode>> = dir
+                .children()
+                .iter()
+                .map(|k| {
+                    let m = DirNode::new_child(&copy, k.name.clone());
+                    nodes.insert(Arc::as_ptr(k) as usize, m.clone());
+                    m
+                })
+                .collect();
+            copy.publish(dir.files().clone(), kids);
+        }
+    }
+
+    let dir = sample_tree();
+    let mirror = Arc::new(Mirror {
+        nodes: Mutex::new(HashMap::new()),
+        root: DirNode::new_root(dir.path().to_path_buf()),
+    });
+    let scanned = Scanner::scan_blocking(
+        dir.path(),
+        ScanOptions {
+            threads: 4,
+            observer: Some(mirror.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    fn same(a: &Arc<DirNode>, b: &Arc<DirNode>) {
+        assert_eq!(a.name, b.name);
+        assert_eq!(
+            (a.size(), a.file_count(), a.dir_count(), a.state()),
+            (b.size(), b.file_count(), b.dir_count(), b.state()),
+            "{}",
+            a.path().display()
+        );
+        let (ka, kb) = (a.sorted_children(), b.sorted_children());
+        assert_eq!(ka.len(), kb.len());
+        for (x, y) in ka.iter().zip(&kb) {
+            same(x, y);
+        }
+    }
+    same(&scanned, &mirror.root);
+    assert_eq!(mirror.root.size(), 1000);
+    assert_eq!(
+        mirror.root.sorted_children()[0].sorted_children()[0].path(),
+        dir.path().join("x").join("y")
+    );
 }

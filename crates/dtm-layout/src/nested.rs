@@ -279,6 +279,7 @@ mod tests {
             ScanOptions {
                 threads: 2,
                 time_limit: None,
+                ..Default::default()
             },
         )
         .unwrap();

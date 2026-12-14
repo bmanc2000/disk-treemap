@@ -126,34 +126,3 @@ jobs:
           } else {
             gh release create $env:TAG @files --title "Disk Treemap $env:TAG" --notes-file (Join-Path $env:RUNNER_TEMP notes.md) --generate-notes
           }
-
-  deb:
-    # The Ubuntu/Debian package, built on the oldest supported Ubuntu (24.04) so it installs on
-    # 24.04 and newer. Added to the release the job above created, with its checksum.
-    needs: release
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-deb
-        run: cargo install cargo-deb --locked
-      - name: Build the package
-        run: cargo deb -p disk-treemap
-      - name: Add it to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          deb=$(ls target/debian/*.deb)
-          name=$(basename "$deb")
-          gh release upload "$RELEASE_TAG" "$deb" --clobber
-          # Add its checksum to SHA256SUMS.txt, replacing any older line for it.
-          gh release download "$RELEASE_TAG" -p SHA256SUMS.txt -O sums.txt --clobber
-          grep -v "  $name\$" sums.txt > sums.new || true
-          (cd target/debian && sha256sum "$name") >> sums.new
-          mv sums.new SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release upload "$RELEASE_TAG" SHA256SUMS.txt --clobber

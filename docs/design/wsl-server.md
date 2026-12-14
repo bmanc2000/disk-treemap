@@ -1,0 +1,129 @@
+# Disk Treemap 2.0: scanning WSL distros from the Windows app
+
+Status: **in progress** (Phase 1). Target release: **2.0.0**.
+
+The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
+`disk-treemap-server`, a small program running inside the distro, much as VS Code works with
+its WSL server. The Linux GUI is dropped.
+
+## Why
+
+- **The Linux GUI under WSLg is poor.** On Wayland its window frame breaks (see
+  [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)); on X11 it renders badly. Both render on the CPU.
+- **Scanning a distro from Windows is slow.** `\\wsl.localhost\<distro>` goes through WSL's
+  9P file sharing. Inside the distro the same scan is two orders of magnitude faster (see
+  [Phase 0](#phase-0-measurements)).
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| How the server starts | **On demand**: the app runs `wsl.exe -d <distro> --exec disk-treemap-server connect`, which reaches a resident server or starts one. The server stays up for a while after the app disconnects, keeping its last scan. A systemd user unit that starts it with the distro is optional. |
+| Transport | `wsl.exe`'s stdin/stdout. No TCP port: no firewall prompts or tokens, works in NAT and mirrored networking, and only the Windows user who can run `wsl.exe` can connect. |
+| What it scans | The distro's own filesystems. Never `/mnt/c` and the other Windows drives (`drvfs`/`9p` under `/mnt`): the Windows app scans those natively. Scans stay on one filesystem, as on Windows. |
+| Linux GUI | **Dropped** in 2.0: no Linux GUI build, `.deb`, Linux install scripts or Linux GUI CI. |
+| Scan as root | **Later**, with its own design. (`wsl.exe -u root` needs no password, so it's possible.) |
+
+## Architecture
+
+```
+ Windows                                         WSL2 distro
+┌───────────────────────────────┐              ┌──────────────────────────────────────┐
+│ disk-treemap.exe (egui)       │              │  disk-treemap-server connect          │
+│                               │  stdin/out   │   (bridge, lives as long as the link) │
+│  Drive picker ── WSL section  │◄────────────►│          │ Unix socket                 │
+│  Remote scan client:          │  wsl.exe     │          ▼                             │
+│   · finds distros (registry)  │  --exec      │  disk-treemap-server serve (resident)  │
+│   · installs the server       │              │   · dtm-core Scanner (native ext4)     │
+│   · mirrors the DirNode tree ─┼─► same UI    │   · keeps the last scan(s)             │
+│                               │              │   · lists mounts, streams the tree     │
+└───────────────────────────────┘              └──────────────────────────────────────┘
+        shared crate: dtm-proto (messages, framing, protocol version)
+```
+
+**The client mirrors the tree.** It turns the server's stream back into an ordinary
+`Arc<DirNode>` tree, using the same `DirNode` calls the scanner uses. The treemap, Explorer,
+Details, breakdown, rescan and live progress work unchanged. Only actions that touch the file
+system know the tree is remote: "Show in folder" opens `\\wsl.localhost\<distro>\<path>`, copied
+paths are Linux paths (with a "Copy Windows path" option), and remote paths are shown with `/`.
+
+### Crates
+
+| Crate | Role |
+|---|---|
+| `dtm-core` | Scanner and model. Adds a scan observer (the server streams from it), public calls to build a tree from another source (the client), and `mounts` (Linux mount list). |
+| `dtm-proto` (new) | Messages, length-prefixed binary frames (serde + `postcard`), `PROTOCOL_VERSION`. |
+| `dtm-server` (new) | Linux binary `disk-treemap-server`: `serve`, `connect` (the bridge) and `--stdio` (no daemon). Static musl builds for x86_64 and aarch64. |
+| `disk-treemap` | Adds the WSL client: distro discovery, server install, connection, the mirrored tree. |
+
+### Protocol (first version)
+
+- **Handshake.** The server first writes a magic preamble, so stray output can't be taken for
+  protocol. Then `Hello{proto, client_ver}` → `Hello{proto, server_ver, distro, uid, arch}`.
+- **Requests.** `ListMounts`; `Scan{path, threads}` → `scan_id`; `Rescan{scan_id, dir}`;
+  `Cancel{scan_id}`; `Attach{path}` (reuse a cached scan).
+- **Stream**, batched about every 50 ms: `Listed{dir, files[(name, size)], subdirs[(id, name)]}`,
+  `Failed{dir, error}`, `Progress{…}`, `Done{…}`. Each `Listed` matches one `DirNode::publish`
+  in the scanner; parents always arrive before their subfolders.
+- **Size.** About 40 bytes a file: a million files is about 40 MB, under 0.1 s through the pipe.
+
+### Installing the server in a distro
+
+The Windows installer carries `linux-x64` and `linux-arm64` server binaries. On first
+connection the app runs a short `/bin/sh` check through `wsl.exe --exec` (which skips the
+user's shell startup files). If `~/.local/share/disk-treemap/server/<version>/disk-treemap-server`
+is missing, the app pipes the binary in through `wsl.exe`'s stdin, which works even where the
+Windows drives aren't mounted. Each version has its own folder, so a version mismatch just
+installs the matching one; old versions are cleaned up.
+
+### Windows-side UX
+
+- The drive picker gets a **WSL** section: each distro (from `HKCU\…\Lxss` in the registry),
+  ● running or ○ stopped, then its mounts. Picking a stopped distro starts it.
+- Any `\\wsl.localhost\<distro>\…` or `\\wsl$\…` path (command line, folder picker, the
+  "Open with" context menu) is scanned through that distro's server.
+- The breadcrumb reads `Ubuntu-24.04 › /home/…`; the status bar shows the connection state
+  (Starting distro…, Installing server…, Connected, Disconnected · Retry).
+
+## Phases
+
+| # | Phase | Status |
+|---|---|---|
+| 0 | Measurements (throwaway code) | ✅ |
+| 1 | `dtm-core`: scan observer, tree building, mounts. Drop the Linux GUI build and packaging. | 🔄 |
+| 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ⏳ |
+| 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ⏳ |
+| 4 | Resident server: `serve`, `connect`, cached scans, idle timeout, optional systemd unit | ⏳ |
+| 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ⏳ |
+| 6 | Packaging and release 2.0.0 | ⏳ |
+
+## Phase 0: measurements
+
+Measured 2026-12-14 on WSL 2.7.14 (WSLg 1.0.73), Ubuntu 24.04, Windows 11.
+
+| What | Result |
+|---|---|
+| Start `wsl.exe --exec true`, distro stopped | 3.3 s (the distro boots) |
+| Same, distro running | about 65 ms |
+| `wsl.exe` stdout | binary-clean (all 256 byte values arrive unchanged, nothing else on stdout or stderr with `--exec`) |
+| `wsl.exe` stdout throughput | about 700 MB/s; first byte after about 50 ms |
+| Scan `~` (320k files, 48k folders, 20 GB) inside WSL | **0.04 s** (warm cache) |
+| Same folder from Windows through `\\wsl.localhost` | **5.2 s**, about 130× slower |
+| Scan `/usr` (51k files) inside WSL / through `\\wsl.localhost` | 0.01–0.04 s / 0.7 s |
+| Detached process after `wsl.exe` exits | keeps running, and keeps the distro running (still up after 6 minutes, with systemd enabled) |
+| Distro with nothing running in it | stops within 15 s of the last `wsl.exe` session ending |
+
+What this means for the design:
+
+- **The resident server works**, but it also keeps the distro, and its memory, up while it runs.
+  So the server's idle timeout is what lets the distro stop: keep it short (a few minutes), and
+  exit at once when the distro has no other users would be better still (later).
+- **`connect` must not exit before the server has detached.** In the first try, a shell that
+  started a detached process and exited at once lost it: WSL ended the session before `setsid`
+  had finished. `connect` waits until the server's socket answers.
+- **Scans are so fast natively** that the cached scan matters less than expected: a warm scan
+  of 320k files takes 0.04 s. Caching still saves the cold first scan and keeps a rescan's
+  state, so it stays in Phase 4, but it's not on the critical path.
+
+The `/usr` counts differ slightly because the native scan stays on one filesystem, while the
+Windows scan also walked into the drivers WSL mounts at `/usr/lib/wsl`.

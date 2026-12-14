@@ -218,6 +218,7 @@ impl App {
             ScanOptions {
                 threads: self.settings.threads,
                 time_limit: None,
+                ..Default::default()
             },
         ) {
             Ok(h) => {
@@ -324,6 +325,7 @@ impl App {
         let options = ScanOptions {
             threads: self.settings.threads,
             time_limit: None,
+            ..Default::default()
         };
         match Scanner::rescan(&dir, options) {
             Ok(h) => {

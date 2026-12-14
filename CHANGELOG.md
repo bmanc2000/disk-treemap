@@ -6,6 +6,18 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+Work toward 2.0: scanning WSL distros from the Windows app, through a server in the distro
+([design](docs/design/wsl-server.md)).
+
+### Added
+- `dtm-core`: a scan observer (`ScanOptions::observer`) that hears about each folder as it's
+  read, public calls to build a tree from another source, and a Linux mount list
+  (`dtm_core::mounts`).
+
+### Removed
+- The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.
+  WSL distros will be scanned from the Windows app instead. 1.1.1 was the last Linux release.
+
 ## [1.1.1] - 2026-12-13
 
 ### Fixed

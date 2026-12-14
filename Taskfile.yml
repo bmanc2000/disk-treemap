@@ -1,6 +1,5 @@
 # Build and development tasks. Needs Task (https://taskfile.dev):
 #   Windows: winget install Task.Task (and for `task installer`: winget install JRSoftware.InnoSetup)
-#   Ubuntu:  scripts/setup-ubuntu.sh (installs it with everything else)
 # Then `task --list`. Pass arguments to the app after `--`, e.g. `task run -- C:\Users`.
 version: "3"
 
@@ -23,12 +22,6 @@ tasks:
     silent: true
     cmds:
       - task --list
-
-  setup:
-    desc: "Ubuntu/WSL: install the system packages, Rust and Task"
-    platforms: [linux]
-    cmds:
-      - bash scripts/setup-ubuntu.sh
 
   build:
     desc: Debug build of everything
@@ -84,8 +77,6 @@ tasks:
     cmds:
       - cmd: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
         platforms: [windows]
-      - cmd: bash scripts/install-linux.sh
-        platforms: [linux]
 
   installer:
     desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6"
@@ -100,19 +91,11 @@ tasks:
     cmds:
       - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1
 
-  deb:
-    desc: "Linux: build the Ubuntu/Debian package (target/debian/*.deb); needs cargo-deb"
-    platforms: [linux]
-    cmds:
-      - cargo deb -p disk-treemap
-
   uninstall:
     desc: Remove the installed app
     cmds:
       - cmd: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall.ps1
         platforms: [windows]
-      - cmd: bash scripts/uninstall-linux.sh
-        platforms: [linux]
 
   release:prepare:
     desc: "Open the release pull request: task release:prepare -- 0.3.0"

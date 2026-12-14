@@ -17,6 +17,7 @@ disk-treemap/
 │  ├─ dtm-core/               scanning engine and data model (no UI)
 │  │  ├─ model.rs             DirNode / FileEntry: tree that updates while it is scanned
 │  │  ├─ scanner.rs           threaded recursive scan, progress, cancellation
+│  │  ├─ mounts.rs            Linux mount list (/proc/mounts), for the WSL server
 │  │  ├─ category.rs          file extension → category (video, images, code, …)
 │  │  └─ format.rs            human-readable sizes and counts
 │  ├─ dtm-layout/             squarified treemap layout (pure maths, no I/O)
@@ -27,7 +28,8 @@ disk-treemap/
 │  └─ unregister-preview.ps1
 └─ docs/
    ├─ ARCHITECTURE.md         this file
-   └─ PLAN.md                 build plan with live status
+   ├─ PLAN.md                 build plan with live status
+   └─ design/wsl-server.md    2.0: scanning WSL distros through a server in the distro
 ```
 
 How the crates depend on each other:
@@ -68,6 +70,9 @@ pub struct FileEntry { pub name: Box<str>, pub size: u64 }
 * `children` and `files` are written once per folder, by the worker that lists it, so the
   locks are almost never contended. The UI takes short read locks when it builds a layout.
 * `parent` is a `Weak` reference, so the tree has no reference cycles and frees cleanly.
+* **Building a tree from elsewhere.** `DirNode::new_root`, `new_child`, `publish`, `set_state`
+  and `reset` are public: they're the calls the scanner makes, so a tree built from another
+  source (the 2.0 WSL client, from the server's stream) keeps its totals the same way.
 
 Sizes are **logical** file sizes (`metadata.len()`), the same as Explorer's "Size". The size on
 disk (after compression or sparse files) may be added later as an option.
@@ -105,6 +110,12 @@ disk (after compression or sparse files) may be added later as an option.
 * **Cancellation**: `ScanHandle::cancel()` sets a flag that every task checks before it starts.
   Dropping the handle cancels the scan too.
 * **Progress**: lock-free counters, which the UI reads every frame.
+* **Observer**: `ScanOptions::observer`, a `ScanObserver`, hears `listed(dir)` as each folder is
+  published and `failed(dir, error)` when one can't be read. It's called on the worker threads,
+  and always for a folder before any of its subfolders, so forwarding the calls in order is
+  enough to rebuild the tree elsewhere. The WSL server streams scans this way.
+* **Unix**: a scan stays on the filesystem it started on (like `du -x`), so `/` doesn't take in
+  `/proc`, `/sys` or WSL's Windows drives.
 
 `Scanner::start(path, options) -> ScanHandle` returns straight away. The handle gives access to
 `root()`, a live `Arc<DirNode>`, plus `progress()`, `is_finished()` and `cancel()`. The scan runs
