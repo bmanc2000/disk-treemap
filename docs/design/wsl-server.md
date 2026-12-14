@@ -1,6 +1,6 @@
 # Disk Treemap 2.0: scanning WSL distros from the Windows app
 
-Status: **in progress** (Phase 5 done; Phase 6, packaging and release, next). Target release: **2.0.0**.
+Status: **done**, released as 2.0.0. Target release: **2.0.0**.
 
 The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
 `disk-treemap-server`, a small program running inside the distro, much as VS Code works with
@@ -53,7 +53,7 @@ paths are Linux paths (with a "Copy Windows path" option), and remote paths are 
 |---|---|
 | `dtm-core` | Scanner and model. Adds a scan observer (the server streams from it), public calls to build a tree from another source (the client), and `mounts` (Linux mount list). |
 | `dtm-proto` (new) | Messages, length-prefixed binary frames (serde + `postcard`), `PROTOCOL_VERSION`. |
-| `dtm-server` (new) | Linux binary `disk-treemap-server`: `serve`, `connect` (the bridge) and `--stdio` (no daemon). Static musl builds for x86_64 and aarch64. |
+| `dtm-server` (new) | Linux binary `disk-treemap-server`: `serve`, `connect` (the bridge) and `--stdio` (no daemon). A static musl build for x86_64 (no ARM64, by choice). |
 | `disk-treemap` | Adds the WSL client: distro discovery, server install, connection, the mirrored tree. |
 
 ### Protocol (version 1, `dtm-proto`)
@@ -85,7 +85,7 @@ paths are Linux paths (with a "Copy Windows path" option), and remote paths are 
 
 ### Installing the server in a distro
 
-The Windows installer carries `linux-x64` and `linux-arm64` server binaries. On first
+The Windows installer carries the x86_64 server binary (`wsl\\x86_64\\`). On first
 connection the app runs a short `/bin/sh` check through `wsl.exe --exec` (which skips the
 user's shell startup files). If `~/.local/share/disk-treemap/server/<version>/disk-treemap-server`
 is missing, the app pipes the binary in through `wsl.exe`'s stdin, which works even where the
@@ -111,7 +111,7 @@ installs the matching one; old versions are cleaned up.
 | 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ✅ |
 | 4 | Resident server: `serve`, `connect`, idle timeout (cached scans and the systemd unit left out: see below) | ✅ |
 | 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ✅ |
-| 6 | Packaging and release 2.0.0 | ⏳ |
+| 6 | Packaging and release 2.0.0 | ✅ |
 
 ## Phase 0: measurements
 
@@ -231,3 +231,16 @@ Connecting took 40-60 ms each time. One frame per folder is cheap enough: 53k fr
   disconnect is reported, the rescan refused, and a new scan reconnects. Not yet checked by eye
   (the screen was locked): the labels, the menus, and Show in folder on a `\\wsl.localhost`
   path.
+
+## Phase 6: packaging and release
+
+- **x86_64 only.** ARM64 distros aren't supported (the user's choice); the app says so if it
+  meets one ("no server for aarch64 distros").
+- **CI**: the `linux` job also builds the static (musl) server and hands it to the Windows job,
+  which puts it in the installer, so every pull request builds a complete installer.
+- **Release**: a `server` job on Ubuntu tests and builds it; the Windows job puts it in the
+  installer and the zip as `wsl\\x86_64\\disk-treemap-server`. It's not a separate asset.
+- **Locally**: `task wsl-server` before `task installer`; `build-installer.ps1` stops with that
+  hint if the server is missing. `install.ps1` copies it too.
+- Uninstalling the app leaves the server installed in distros
+  (`~/.local/share/disk-treemap/server`); deleting that folder removes it.

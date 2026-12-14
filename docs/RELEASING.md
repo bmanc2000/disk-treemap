@@ -41,8 +41,13 @@ Pick the version: while the major version is 0, bump the minor version for new f
   `%LOCALAPPDATA%\Programs\DiskTreemap` without admin rights. It adds Start-menu and Apps &
   features entries and, optionally, the right-click "Open in Disk Treemap". It needs no
   PowerShell. `task installer` builds it locally (after
-  `winget install JRSoftware.InnoSetup`).
+  `winget install JRSoftware.InnoSetup`, and `task wsl-server` for the WSL server it carries).
 - `disk-treemap-v<version>-windows-x64.zip`: the portable app, with the PowerShell install scripts.
+
+Both carry the WSL server, `wsl\x86_64\disk-treemap-server`, which the app installs into a distro
+to scan it (see [design/wsl-server.md](design/wsl-server.md)). The workflow's `server` job builds
+it on Ubuntu, statically linked (musl) so it runs on any x86_64 distro, and the Windows job takes
+it from there. It isn't a release asset of its own. Only x86_64 is built: no ARM64.
 - `SHA256SUMS.txt`: checksums of all of them.
 
 ## Code signing (optional)

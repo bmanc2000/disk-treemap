@@ -48,6 +48,9 @@ if (Test-Path $exeSrc) {
     Copy-Item $exeSrc $bin -Force
     $exe = Join-Path $bin 'disk-treemap.exe'
 }
+# The WSL server, which the app installs into a distro to scan it.
+$wslSrc = Join-Path $src 'wsl'
+if (Test-Path $wslSrc) { Copy-Item $wslSrc $bin -Recurse -Force }
 
 function Set-Default([string]$Path, [string]$Value) {
     New-Item -Path $Path -Force | Out-Null

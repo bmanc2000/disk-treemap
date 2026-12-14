@@ -13,7 +13,8 @@ run it. It installs for you, in `%LOCALAPPDATA%\Programs\DiskTreemap`, without a
 adds a Start-menu entry and, optionally, "Open in Disk Treemap" on folders' and drives'
 right-click menus. Remove it from
 **Settings › Apps**. Until releases are code-signed, Windows may say "Windows protected your
-PC": choose **More info › Run anyway**. A portable zip is there too.
+PC": choose **More info › Run anyway**. A portable zip is there too. Both can scan your WSL
+distros (x86_64): see [WSL distros](#wsl-distros).
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md); how to cut one is in
 [docs/RELEASING.md](docs/RELEASING.md).
@@ -64,15 +65,24 @@ Binaries land in `target\release`: `disk-treemap.exe` (the app) and `dtm_preview
 
 ## WSL distros
 
-Version 2.0 (in progress) scans WSL distros from the Windows app, through a small server that
-runs inside the distro, so a distro's files are read at native speed rather than through
-`\\wsl.localhost`. Pick a distro under **WSL** in the drive picker, or open any
-`\\wsl.localhost\<distro>\…` folder. The first time, the app installs the server in the distro
-(in `~/.local/share/disk-treemap/server`). The server stays for 5 minutes after the app closes,
-then exits so the distro can stop. WSL items have **Copy Linux path** on their right-click menu. In a development build, run `task wsl-server` first:
-it builds the server in your default distro and puts it next to the app. The design and progress are in
-[docs/design/wsl-server.md](docs/design/wsl-server.md). The Linux version of the app, and its
-`.deb`, ended with 1.1.1.
+Since 2.0, Disk Treemap scans WSL distros from Windows. It reads a distro's files inside the
+distro, through a small server, at native speed: a home folder that takes 5 s through
+`\\wsl.localhost` takes well under a second.
+
+- Pick a distro under **WSL** in the drive picker, or open any `\\wsl.localhost\<distro>\…` folder
+  (folder dialog, command line). Windows drives such as `/mnt/c` are scanned from Windows instead.
+- The first time, the app installs the server in the distro, in
+  `~/.local/share/disk-treemap/server`. It stays running for 5 minutes after the app closes, then
+  exits so the distro can stop.
+- WSL items have **Copy Linux path** on their right-click menu.
+- Only x86_64 distros are supported.
+- Uninstalling the app leaves the server in each distro; delete `~/.local/share/disk-treemap`
+  there to remove it.
+- In a development build, run `task wsl-server` first: it builds the server in your default
+  distro and puts it next to the app.
+
+How it works: [docs/design/wsl-server.md](docs/design/wsl-server.md). The Linux version of the
+app, and its `.deb`, ended with 1.1.1.
 
 ## Install from a build
 

@@ -91,7 +91,7 @@ tasks:
         platforms: [windows]
 
   installer:
-    desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6"
+    desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6 and `task wsl-server`"
     platforms: [windows]
     deps: [build:release]
     cmds:

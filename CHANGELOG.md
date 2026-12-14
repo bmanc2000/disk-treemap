@@ -29,6 +29,9 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
 - If a distro shuts down while its scan is shown, the status bar says so and offers **Scan
   again**, which reconnects.
 
+- The installer and the portable zip carry the WSL server (x86_64; built statically, so it runs
+  on any x86_64 distro).
+
 ### Removed
 - The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.
   WSL distros will be scanned from the Windows app instead. 1.1.1 was the last Linux release.

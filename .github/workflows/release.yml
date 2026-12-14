@@ -18,7 +18,30 @@ env:
   RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  server:
+    # The WSL server, statically linked so it runs on any x86_64 distro. The app ships it and
+    # installs it into a distro to scan it (docs/design/wsl-server.md).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test -p dtm-core -p dtm-proto -p dtm-server
+      - name: Build
+        run: cargo build -p dtm-server --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-server
+          path: target/x86_64-unknown-linux-musl/release/disk-treemap-server
+          if-no-files-found: error
+
   release:
+    needs: server
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +89,10 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+      - uses: actions/download-artifact@v4
+        with:
+          name: wsl-server
+          path: target/release/wsl/x86_64
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -94,11 +121,13 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:RELEASE_TAG
-          # The portable zip: the app and preview DLL, with the PowerShell install scripts.
+          # The portable zip: the app, preview DLL and WSL server, with the PowerShell install
+          # scripts.
           $name = "disk-treemap-$tag-windows-x64"
           $stage = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Force "$stage\target\release", "$stage\scripts" | Out-Null
           Copy-Item target\release\disk-treemap.exe, target\release\dtm_preview.dll "$stage\target\release"
+          Copy-Item target\release\wsl "$stage\target\release" -Recurse
           Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts"
           Copy-Item README.md, LICENSE $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist\$name.zip"
