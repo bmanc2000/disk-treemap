@@ -79,6 +79,7 @@ pub enum Action {
     Reveal(PathBuf),
     OpenInExplorer(PathBuf),
     CopyPath(PathBuf),
+    CopyText(String),
     /// Read a folder again, to bring its size up to date.
     RescanFolder(Arc<DirNode>),
 }
@@ -462,6 +463,7 @@ impl App {
             }
             Action::OpenInExplorer(p) => open_in_explorer(&p),
             Action::CopyPath(p) => ctx.copy_text(p.display().to_string()),
+            Action::CopyText(t) => ctx.copy_text(t),
             Action::RescanFolder(d) => self.rescan_folder(d),
         }
     }
@@ -576,7 +578,10 @@ impl App {
                     }
                 });
                 if let Some(last) = self.settings.last_path.clone().filter(|_| !has_root) {
-                    if ui.button(format!("Scan {last} again")).clicked() {
+                    if ui
+                        .button(format!("Scan {} again", wsl::display(Path::new(&last))))
+                        .clicked()
+                    {
                         cmds.push(Cmd::Scan(PathBuf::from(last)));
                     }
                 }
@@ -719,7 +724,12 @@ impl App {
                     let chain = focus.ancestry();
                     let n = chain.len();
                     for (i, node) in chain.into_iter().enumerate() {
-                        let label = node.name.trim_end_matches('\\').to_string();
+                        let label = if node.is_root() {
+                            wsl::display(&node.path())
+                        } else {
+                            node.name.to_string()
+                        };
+                        let label = label.trim_end_matches('\\').to_string();
                         let last = i + 1 == n;
                         let text = if last {
                             RichText::new(label).strong()
@@ -1031,7 +1041,7 @@ impl App {
             }
             if let Some(last) = self.settings.last_path.clone() {
                 ui.add_space(8.0);
-                if ui.link(format!("Scan {last} again")).clicked() {
+                if ui.link(format!("Scan {} again", wsl::display(Path::new(&last)))).clicked() {
                     cmds.push(Cmd::Scan(PathBuf::from(last)));
                 }
             }
@@ -1208,7 +1218,7 @@ impl eframe::App for App {
             self.breakdown.invalidate();
         }
         let title = match &self.root {
-            Some(r) => format!("{} — Disk Treemap", r.path().display()),
+            Some(r) => format!("{} — Disk Treemap", wsl::display(&r.path())),
             None => "Disk Treemap".to_string(),
         };
         if title != self.title {

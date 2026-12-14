@@ -1,6 +1,6 @@
 # Disk Treemap 2.0: scanning WSL distros from the Windows app
 
-Status: **in progress** (Phase 4 done; Phase 5 next). Target release: **2.0.0**.
+Status: **in progress** (Phase 5 done; Phase 6, packaging and release, next). Target release: **2.0.0**.
 
 The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
 `disk-treemap-server`, a small program running inside the distro, much as VS Code works with
@@ -110,7 +110,7 @@ installs the matching one; old versions are cleaned up.
 | 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ✅ |
 | 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ✅ |
 | 4 | Resident server: `serve`, `connect`, idle timeout (cached scans and the systemd unit left out: see below) | ✅ |
-| 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ⏳ |
+| 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ✅ |
 | 6 | Packaging and release 2.0.0 | ⏳ |
 
 ## Phase 0: measurements
@@ -215,3 +215,19 @@ Connecting took 40-60 ms each time. One frame per folder is cheap enough: 53k fr
   the WSL VM, and its memory, up until `wsl --shutdown` (Phase 0: a running process keeps the
   distro up). Starting on demand costs about 65 ms when the distro is running, and the distro has
   to be started by something anyway. Easy to add later if it's wanted.
+
+## Phase 5: polish
+
+- **Readable WSL locations.** The window title, the breadcrumb's first part, the folder tree's
+  root and "Scan … again" show `u24: /home/me` rather than `\\wsl.localhost\u24\home\me`
+  (`wsl::display`). Paths the app acts on stay the UNC ones.
+- **Copy Linux path** joins Copy path on a WSL item's right-click menu.
+- **Disconnects.** When the server goes away (the distro shut down, say), the scan reports
+  "Disconnected from <distro>", with a **Scan again** button in the status bar; a folder rescan
+  is refused with "scan the whole folder again", since the server's copy of the tree is gone.
+  The next scan reconnects, starting the distro and the server.
+- Rescan this folder (Phase 3) and `\\wsl.localhost` routing (Phase 3) were already in.
+- **Tested**: the opt-in WSL test now also stops the server after a scan and checks the
+  disconnect is reported, the rescan refused, and a new scan reconnects. Not yet checked by eye
+  (the screen was locked): the labels, the menus, and Show in folder on a `\\wsl.localhost`
+  path.

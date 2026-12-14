@@ -180,7 +180,12 @@ fn row_ui(ui: &mut egui::Ui, row: &Row, selected: bool, actions: &mut Vec<Action
 
     let (name, size, has_children) = match &row.kind {
         Kind::Dir(d) => (
-            d.name.to_string(),
+            // The scanned folder by its full path; for WSL, as `u24: /home/me`.
+            if d.is_root() {
+                crate::wsl::display(&d.path())
+            } else {
+                d.name.to_string()
+            },
             Some(d.size()),
             d.dir_count() > 0 || !d.files().is_empty(),
         ),
@@ -328,8 +333,19 @@ pub fn context_menu(ui: &mut egui::Ui, path: std::path::PathBuf, actions: &mut V
         actions.push(Action::OpenInExplorer(path.clone()));
         ui.close();
     }
+    let linux = crate::wsl::parse_unc(&path).map(|(_, linux)| linux);
     if ui.button("Copy path").clicked() {
         actions.push(Action::CopyPath(path));
         ui.close();
+    }
+    if let Some(linux) = linux {
+        if ui
+            .button("Copy Linux path")
+            .on_hover_text(linux.as_str())
+            .clicked()
+        {
+            actions.push(Action::CopyText(linux));
+            ui.close();
+        }
     }
 }

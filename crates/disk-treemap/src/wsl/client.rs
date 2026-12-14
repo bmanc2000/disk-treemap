@@ -543,14 +543,25 @@ impl RemoteScan {
         lock(&self.state.errors).clone()
     }
 
+    /// Why it ended early; for the scan itself (not a folder's rescan), also that the server
+    /// has gone since (the distro shut down, say), so the tree can't be rescanned any more.
     pub fn failure(&self) -> Option<String> {
-        lock(&self.op().0).failure.clone()
+        let failure = lock(&self.op().0).failure.clone();
+        match failure {
+            None if !self.rescan && !self.conn.alive() => {
+                Some(format!("Disconnected from {}", self.conn.distro))
+            }
+            f => f,
+        }
     }
 
     /// Read folder `dir` of this finished scan again, in the distro.
     pub fn rescan(&self, dir: &Arc<DirNode>) -> Result<RemoteScan, String> {
         if !self.conn.alive() {
-            return Err(format!("Lost the connection to {}", self.conn.distro));
+            return Err(format!(
+                "disconnected from {}: scan the whole folder again (F5)",
+                self.conn.distro
+            ));
         }
         let id = lock(&self.state.mirror)
             .as_ref()
