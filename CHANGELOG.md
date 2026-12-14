@@ -6,6 +6,12 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Fixed
+- Under WSL, the app could quit with `Connection reset by peer` or `Broken pipe` errors,
+  especially while resizing its window. It now opens its windows through X11 (XWayland) under
+  WSL, which WSLg handles reliably and gives a title bar that stays attached to the window. Set
+  `DISK_TREEMAP_DISPLAY=wayland` to use Wayland anyway, or `=x11` to use X11 elsewhere.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added

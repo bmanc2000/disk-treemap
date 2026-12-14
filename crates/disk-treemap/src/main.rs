@@ -78,9 +78,46 @@ fn wgpu_setup() -> egui_wgpu::WgpuSetupCreateNew {
     egui_wgpu::WgpuSetupCreateNew::without_display_handle()
 }
 
+/// Whether to open the windows through X11 rather than Wayland: by default only under WSL,
+/// where WSLg's Wayland compositor mishandles the sub-surfaces winit draws its window frame
+/// with (the title bar comes loose from the window, and a resize can make WSLg drop the
+/// connection, which ends the app). Through XWayland, WSLg draws the frame itself.
+/// `DISK_TREEMAP_DISPLAY=wayland` or `=x11` overrides this.
+#[cfg(target_os = "linux")]
+fn use_x11() -> bool {
+    let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    match var("DISK_TREEMAP_DISPLAY").map(|v| v.to_string_lossy().to_ascii_lowercase()) {
+        Some(v) if v == "wayland" => return false,
+        Some(v) if v == "x11" => return var("DISPLAY").is_some(),
+        _ => {}
+    }
+    let wsl = var("WSL_DISTRO_NAME").is_some()
+        || std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .is_ok_and(|s| s.to_ascii_lowercase().contains("microsoft"));
+    wsl && var("DISPLAY").is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn event_loop_hook() -> Option<eframe::EventLoopBuilderHook> {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    use_x11().then(|| {
+        Box::new(
+            |builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
+                builder.with_x11();
+            },
+        ) as eframe::EventLoopBuilderHook
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn event_loop_hook() -> Option<eframe::EventLoopBuilderHook> {
+    None
+}
+
 fn main() -> eframe::Result {
     let args = parse_args();
     let options = eframe::NativeOptions {
+        event_loop_builder: event_loop_hook(),
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 760.0])
             .with_min_inner_size([640.0, 400.0])
