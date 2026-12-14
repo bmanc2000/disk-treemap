@@ -6,6 +6,8 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-13
+
 Work toward 2.0: scanning WSL distros from the Windows app, through a server in the distro
 ([design](docs/design/wsl-server.md)).
 
@@ -125,7 +127,8 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
 First release: a multi-threaded scanner, a live folder tree and squarified treemap, Settings for
 threads and theme, and install scripts for the app and the (paused) Explorer preview handler.
 
-[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/bmanc2000/disk-treemap/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/bmanc2000/disk-treemap/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/bmanc2000/disk-treemap/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/bmanc2000/disk-treemap/compare/v1.0.0...v1.0.1
