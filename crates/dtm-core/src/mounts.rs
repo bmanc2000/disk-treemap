@@ -31,6 +31,8 @@ impl MountKind {
 pub struct Mount {
     /// Mount point, for example `/` or `/mnt/data`.
     pub point: String,
+    /// What is mounted: a block device such as `/dev/sdd`, or a source such as `C:\`.
+    pub device: String,
     pub fstype: String,
     pub kind: MountKind,
     /// (free, total) bytes, when known.
@@ -53,12 +55,14 @@ const HIDDEN: &[&str] = &[
 ];
 
 /// The mounts in `/proc/mounts` text that hold files, root first, then by mount point. Each
-/// mount point appears once. `space` is left empty.
+/// mount point appears once, and each block device once, at its shortest mount point: a bind
+/// mount (WSL's `/snap`, say) is the same filesystem, which a scan of the other already covers.
+/// `space` is left empty.
 pub fn parse(proc_mounts: &str) -> Vec<Mount> {
     let mut out: Vec<Mount> = Vec::new();
     for line in proc_mounts.lines() {
         let mut f = line.split_whitespace();
-        let (Some(_dev), Some(point), Some(fstype)) = (f.next(), f.next(), f.next()) else {
+        let (Some(device), Some(point), Some(fstype)) = (f.next(), f.next(), f.next()) else {
             continue;
         };
         let point = unescape(point);
@@ -78,13 +82,40 @@ pub fn parse(proc_mounts: &str) -> Vec<Mount> {
         };
         out.push(Mount {
             point,
+            device: unescape(device),
             fstype: fstype.to_string(),
             kind,
             space: None,
         });
     }
+    out.sort_by_key(|m| m.point.len());
+    let mut devices: Vec<&str> = Vec::new();
+    let mut keep = vec![true; out.len()];
+    for (i, m) in out.iter().enumerate() {
+        if m.device.starts_with("/dev/") {
+            keep[i] = !devices.contains(&m.device.as_str());
+            devices.push(&m.device);
+        }
+    }
+    let mut keep = keep.into_iter();
+    out.retain(|_| keep.next().unwrap_or(true));
     out.sort_by(|a, b| (a.point != "/", &a.point).cmp(&(b.point != "/", &b.point)));
     out
+}
+
+/// The mount that holds `path` (an absolute path): the one with the longest mount point that
+/// contains it, whole path components only (`/mnt/c` holds `/mnt/c/x`, not `/mnt/cd`).
+pub fn holding<'m>(mounts: &'m [Mount], path: &str) -> Option<&'m Mount> {
+    mounts
+        .iter()
+        .filter(|m| {
+            let p = m.point.trim_end_matches('/');
+            path == m.point
+                || path
+                    .strip_prefix(p)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|m| m.point.len())
 }
 
 /// `/proc/mounts` writes spaces and the like as octal escapes (`\040`).
@@ -112,6 +143,7 @@ pub fn list() -> Vec<Mount> {
     let Ok(text) = std::fs::read_to_string("/proc/mounts") else {
         return vec![Mount {
             point: "/".into(),
+            device: String::new(),
             fstype: String::new(),
             kind: MountKind::Root,
             space: space(std::path::Path::new("/")),
@@ -154,6 +186,7 @@ C:\\134 /mnt/c 9p rw,noatime,dirsync,aname=drvfs 0 0
 /dev/sde /mnt/my\\040data ext4 rw,relatime 0 0
 /dev/sdd /mnt/wslg/distro ext4 ro,relatime 0 0
 server:/x /net/x nfs4 rw 0 0
+/dev/sdd /snap ext4 rw,relatime 0 0
 /dev/sdd / ext4 rw,relatime 0 0
 ";
 
@@ -170,6 +203,18 @@ server:/x /net/x nfs4 rw 0 0
                 ("/net/x", MountKind::Network),
             ]
         );
+    }
+
+    #[test]
+    fn finds_the_mount_holding_a_path() {
+        let m = parse(WSL);
+        let on = |p| holding(&m, p).map(|m| m.point.as_str());
+        assert_eq!(on("/"), Some("/"));
+        assert_eq!(on("/home/me"), Some("/"));
+        assert_eq!(on("/mnt/c"), Some("/mnt/c"));
+        assert_eq!(on("/mnt/c/Users"), Some("/mnt/c"));
+        assert_eq!(on("/mnt/cd"), Some("/"));
+        assert_eq!(on("/mnt/my data/x"), Some("/mnt/my data"));
     }
 
     #[test]

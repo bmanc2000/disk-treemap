@@ -89,6 +89,8 @@ PowerShell, from the repo root or the unzipped portable release:
 |-------|---------|
 | `crates/dtm-core` | Threaded scanner, live size model, file categories |
 | `crates/dtm-layout` | Squarified and nested treemap layout, hit testing |
+| `crates/dtm-proto` | The WSL protocol: messages, framing, rebuilding a streamed scan |
+| `crates/dtm-server` | `disk-treemap-server`, which scans a WSL distro for the app |
 | `crates/disk-treemap` | The desktop app (eframe/egui) |
 | `crates/dtm-preview` | Explorer preview handler DLL (work in progress) |
 

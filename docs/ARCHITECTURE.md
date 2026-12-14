@@ -21,6 +21,8 @@ disk-treemap/
 │  │  ├─ category.rs          file extension → category (video, images, code, …)
 │  │  └─ format.rs            human-readable sizes and counts
 │  ├─ dtm-layout/             squarified treemap layout (pure maths, no I/O)
+│  ├─ dtm-proto/              WSL protocol: messages, framing, Mirror (rebuilds a streamed scan)
+│  ├─ dtm-server/             disk-treemap-server, runs in a WSL distro (see design/wsl-server.md)
 │  ├─ disk-treemap/           desktop app (eframe / egui)
 │  └─ dtm-preview/            preview handler COM DLL (windows crate, Direct2D)
 ├─ scripts/
@@ -40,6 +42,10 @@ How the crates depend on each other:
 dtm-core ────────────────┤
                          └──► dtm-preview (cdylib)
 ```
+
+`dtm-proto` and `dtm-server` (2.0, in progress) build on `dtm-core` too: the server scans with
+it inside a WSL distro, and `dtm-proto::Mirror` rebuilds the streamed tree as `DirNode`s on the
+Windows side.
 
 `dtm-core` and `dtm-layout` don't depend on each other. The app and the DLL feed
 `dtm-layout` with sizes taken from `dtm-core` nodes.

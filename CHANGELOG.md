@@ -13,6 +13,9 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
 - `dtm-core`: a scan observer (`ScanOptions::observer`) that hears about each folder as it's
   read, public calls to build a tree from another source, and a Linux mount list
   (`dtm_core::mounts`).
+- `disk-treemap-server` (`dtm-server`), which scans a WSL distro for the Windows app over
+  stdin/stdout, and its protocol (`dtm-proto`): one message per folder as the scan reads it,
+  rescans of a folder, and the distro's disks. It refuses Windows drives such as `/mnt/c`.
 
 ### Removed
 - The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.

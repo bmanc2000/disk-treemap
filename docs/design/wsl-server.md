@@ -1,6 +1,6 @@
 # Disk Treemap 2.0: scanning WSL distros from the Windows app
 
-Status: **in progress** (Phase 1). Target release: **2.0.0**.
+Status: **in progress** (Phase 3 next). Target release: **2.0.0**.
 
 The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
 `disk-treemap-server`, a small program running inside the distro, much as VS Code works with
@@ -56,16 +56,32 @@ paths are Linux paths (with a "Copy Windows path" option), and remote paths are 
 | `dtm-server` (new) | Linux binary `disk-treemap-server`: `serve`, `connect` (the bridge) and `--stdio` (no daemon). Static musl builds for x86_64 and aarch64. |
 | `disk-treemap` | Adds the WSL client: distro discovery, server install, connection, the mirrored tree. |
 
-### Protocol (first version)
+### Protocol (version 1, `dtm-proto`)
 
-- **Handshake.** The server first writes a magic preamble, so stray output can't be taken for
-  protocol. Then `Hello{proto, client_ver}` → `Hello{proto, server_ver, distro, uid, arch}`.
-- **Requests.** `ListMounts`; `Scan{path, threads}` → `scan_id`; `Rescan{scan_id, dir}`;
-  `Cancel{scan_id}`; `Attach{path}` (reuse a cached scan).
-- **Stream**, batched about every 50 ms: `Listed{dir, files[(name, size)], subdirs[(id, name)]}`,
-  `Failed{dir, error}`, `Progress{…}`, `Done{…}`. Each `Listed` matches one `DirNode::publish`
-  in the scanner; parents always arrive before their subfolders.
-- **Size.** About 40 bytes a file: a million files is about 40 MB, under 0.1 s through the pipe.
+- **Framing.** The server first writes an 8-byte magic (`\0DTMSRV\x01`); the client skips
+  anything before it, so stray output can't be taken for protocol. Then each message is a
+  little-endian `u32` length and a `postcard` (serde) body, both ways.
+- **Handshake.** The server sends `Hello(ServerInfo{proto, version, distro, user, uid, arch})` at
+  once; the client sends `Hello{proto, client_version}`. On a protocol mismatch the server
+  answers `Error` and exits.
+- **Requests.** `ListMounts` → `Mounts` (Windows drives left out). `Scan{scan, path, threads}`
+  (the client picks `scan`, an id). `Rescan{scan, dir}`. `Cancel{scan}`. `Close{scan}` (forget a
+  scan's tree).
+- **A scan's events.** `Started{scan, dir, path}` (for a rescan, `dir` is the folder, and the
+  client drops its contents as the server has), then one `Listed{scan, dir, files, subdirs,
+  first_child}` per folder, `Failed{scan, dir, error}` for unreadable folders and `Progress`
+  about ten times a second, then `Done{scan, dir, progress, cancelled}`. A failed request gets
+  `Error{scan, message}`.
+- **Folder ids.** The root is 0. A `Listed` folder's subfolders get the ids `first_child`,
+  `first_child + 1`, ... in the order listed, so ids never need sending per folder, yet a
+  client that falls out of step notices (`Mirror` checks `first_child`).
+- **On the server**, the scanner's observer hands each folder to a streamer thread, which
+  numbers it and queues the event; one writer thread writes events, flushing whenever none
+  are waiting, so a busy scan goes out in large writes.
+- **On the client**, `dtm_proto::Mirror` applies the events to a `DirNode` tree with the
+  scanner's own calls, and maps nodes back to ids for rescans.
+- **Windows drives are refused.** `Scan` resolves links, then refuses a path on a Windows
+  drive (`/mnt/c/...`), even through a symlink.
 
 ### Installing the server in a distro
 
@@ -90,8 +106,8 @@ installs the matching one; old versions are cleaned up.
 | # | Phase | Status |
 |---|---|---|
 | 0 | Measurements (throwaway code) | ✅ |
-| 1 | `dtm-core`: scan observer, tree building, mounts. Drop the Linux GUI build and packaging. | 🔄 |
-| 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ⏳ |
+| 1 | `dtm-core`: scan observer, tree building, mounts. Drop the Linux GUI build and packaging. | ✅ |
+| 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ✅ |
 | 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ⏳ |
 | 4 | Resident server: `serve`, `connect`, cached scans, idle timeout, optional systemd unit | ⏳ |
 | 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ⏳ |
@@ -127,3 +143,17 @@ What this means for the design:
 
 The `/usr` counts differ slightly because the native scan stays on one filesystem, while the
 Windows scan also walked into the drivers WSL mounts at `/usr/lib/wsl`.
+
+## Phase 2: results
+
+`cargo run -p dtm-server --example probe -- <path> wsl.exe -d <distro> --exec <server> --stdio`
+runs the server from Windows and scans through it, as the app will. On u24 (server built with
+`task server` in the distro):
+
+| Scan from Windows through the server | Result | Time (server's own) |
+|---|---|---|
+| `/home/basu`, cold cache | 316k files, 46.5k folders, 18.5 GB | 585 ms (384 ms) |
+| `/`, warm | 374k files, 53k folders, 47.8 GB | 212 ms (53 ms) |
+| `/mnt/c/Users` | refused: on a Windows drive | |
+
+Connecting took 40-60 ms each time. One frame per folder is cheap enough: 53k frames for `/`.
