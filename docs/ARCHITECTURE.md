@@ -86,7 +86,7 @@ disk (after compression or sparse files) may be added later as an option.
 ## Threaded scanning (`dtm-core::scanner`)
 
 ```
-           ┌──────────────── rayon ThreadPool (N threads) ───────────────┐
+           ┌──────────────── rayon ThreadPool (N threads) ────────────────┐
  root ───► │ scan_dir(C:\a) ─ spawn ─► scan_dir(C:\a\x) ─ spawn ─► …      │
            │        └──────── spawn ─► scan_dir(C:\a\y)                   │
            │  each worker: read_dir → files: add sizes up the parents     │
@@ -154,7 +154,8 @@ is reached. Files in one folder that are each too small to see are merged into a
 └ Status bar: hovered path / totals / time and thread count ───────────────┘
 ```
 
-* **State**: `AppState { scan: Option<ScanHandle>, focus: Arc<DirNode>, selection, threads }`.
+* **State**: `App { scan: Option<Scan>, focus: Arc<DirNode>, selection, … }`. A `Scan` is a
+  local `ScanHandle` or a `wsl::RemoteScan`; both give an ordinary `DirNode` tree.
   The tree panel, the treemap, the breadcrumb and the details cards all read the same
   `focus`/`selection`, so selecting in one place updates the others.
 * **Rendering**: egui is immediate mode. While a scan is running, the layout is rebuilt at most
@@ -167,6 +168,17 @@ is reached. Files in one folder that are each too small to see are merged into a
 * **Command line**: `disk-treemap.exe [PATH] [--threads N]`. The preview pane's "Open in Disk
   Treemap" link starts the app this way.
 * **Context menu**: Open in Explorer, Copy path.
+* **WSL distros** (`wsl`, 2.0): the drive picker lists them (`wsl.exe -l -v`, in the
+  background). A `\\wsl.localhost\<distro>\…` or `\\wsl$\…` path, however it arrives (picker,
+  folder dialog, command line), is scanned by `disk-treemap-server` in the distro: the app
+  installs it there if this build isn't (`~/.local/share/disk-treemap/server/<version>-<hash>`,
+  piped in through `wsl.exe`), starts it with `wsl.exe --exec`, keeps one connection per distro,
+  and rebuilds the stream with `dtm_proto::Mirror`. The tree's root is the folder's
+  `\\wsl.localhost` path, so every path the app derives (Show in folder, Copy path) is one
+  Windows can open. Connecting runs on a thread; the status bar shows each step, and the shown
+  scan stays until the new one starts. The server binaries ship next to the app in
+  `wsl\<arch>\` (`task wsl-server` builds one for development). See
+  [design/wsl-server.md](design/wsl-server.md).
 
 ## Explorer preview handler (`dtm-preview`)
 

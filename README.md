@@ -66,7 +66,10 @@ Binaries land in `target\release`: `disk-treemap.exe` (the app) and `dtm_preview
 
 Version 2.0 (in progress) scans WSL distros from the Windows app, through a small server that
 runs inside the distro, so a distro's files are read at native speed rather than through
-`\\wsl.localhost`. The design and progress are in
+`\\wsl.localhost`. Pick a distro under **WSL** in the drive picker, or open any
+`\\wsl.localhost\<distro>\…` folder. The first time, the app installs the server in the distro
+(in `~/.local/share/disk-treemap/server`). In a development build, run `task wsl-server` first:
+it builds the server in your default distro and puts it next to the app. The design and progress are in
 [docs/design/wsl-server.md](docs/design/wsl-server.md). The Linux version of the app, and its
 `.deb`, ended with 1.1.1.
 

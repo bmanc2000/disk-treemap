@@ -10,10 +10,12 @@ mod blur;
 mod breakdown;
 mod drives;
 mod icons;
+mod scan;
 mod settings;
 mod style;
 mod tree;
 mod treemap;
+mod wsl;
 
 use eframe::egui_wgpu;
 #[cfg(windows)]

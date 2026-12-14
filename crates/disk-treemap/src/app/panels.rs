@@ -10,8 +10,8 @@
 //! panel's title floats it, and a floating panel moves with its window's own title bar.
 
 use super::{
-    drive_row, Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_SEE_THROUGH,
-    SC_TREE, SC_UP, SEE_THROUGH,
+    Action, App, Cmd, Selection, SC_DETAILS, SC_OPEN, SC_PANELS, SC_SEE_THROUGH, SC_TREE, SC_UP,
+    SEE_THROUGH,
 };
 use crate::blur::{self, Backdrop};
 use crate::icons::{self, Icon};
@@ -627,7 +627,13 @@ impl App {
         let current = self
             .root
             .as_ref()
-            .and_then(|r| crate::drives::holding(self.drives.get(), &r.path()).map(|d| d.letter()))
+            .and_then(|r| {
+                let path = r.path();
+                match crate::wsl::parse_unc(&path) {
+                    Some((distro, _)) => Some(distro),
+                    None => crate::drives::holding(self.drives.get(), &path).map(|d| d.letter()),
+                }
+            })
             .unwrap_or_else(|| "Drive".into());
         egui::ComboBox::from_id_salt("drive")
             .selected_text(RichText::new(current).strong())
@@ -635,11 +641,9 @@ impl App {
             .height(480.0)
             .show_ui(ui, |ui| {
                 ui.set_min_width(330.0);
-                for d in self.drives.get().to_vec() {
-                    if drive_row(ui, &d, 330.0).clicked() {
-                        cmds.push(Cmd::Scan(d.root.clone()));
-                        ui.close();
-                    }
+                if let Some(root) = self.drive_rows(ui, 330.0) {
+                    cmds.push(Cmd::Scan(root));
+                    ui.close();
                 }
             })
             .response
@@ -666,8 +670,22 @@ impl App {
 
     /// Scan state, totals and the unreadable-items button.
     fn status_contents(&self, ui: &mut egui::Ui, cmds: &mut Vec<Cmd>) {
+        let pending = |ui: &mut egui::Ui| {
+            if let Some((p, _)) = &self.pending {
+                ui.add(egui::Spinner::new().size(12.0));
+                ui.label(p.status());
+            }
+        };
         let (Some(scan), Some(root)) = (&self.scan, &self.root) else {
-            ui.weak("Nothing scanned yet.");
+            ui.horizontal(|ui| match &self.error {
+                _ if self.pending.is_some() => pending(ui),
+                Some(e) => {
+                    ui.colored_label(ui.visuals().error_fg_color, e);
+                }
+                None => {
+                    ui.weak("Nothing scanned yet.");
+                }
+            });
             return;
         };
         let p = scan.progress();
@@ -727,7 +745,12 @@ impl App {
                 ui.separator();
                 let p = r.progress();
                 let name = short_name(r.root());
-                if p.finished {
+                if let Some(why) = r.failure() {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("Couldn't rescan {name}: {why}"),
+                    );
+                } else if p.finished {
                     let verb = if p.cancelled { "Stopped rescanning" } else { "Rescanned" };
                     ui.weak(format!(
                         "{verb} {name} in {:.1} s · {}",
@@ -738,6 +761,14 @@ impl App {
                     ui.add(egui::Spinner::new().size(12.0));
                     ui.label(format!("Rescanning {name}… {}", format::bytes(r.root().size())));
                 }
+            }
+            if let Some(why) = scan.failure() {
+                ui.separator();
+                ui.colored_label(ui.visuals().error_fg_color, why);
+            }
+            if self.pending.is_some() {
+                ui.separator();
+                pending(ui);
             }
             if let Some(e) = &self.error {
                 ui.separator();
