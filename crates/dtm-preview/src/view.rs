@@ -151,6 +151,7 @@ impl State {
             ScanOptions {
                 threads: s.threads,
                 time_limit: Some(s.time_limit),
+                ..Default::default()
             },
         ) {
             Ok(h) => (Some(h), None),

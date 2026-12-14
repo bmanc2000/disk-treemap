@@ -99,103 +99,17 @@ mod platform {
 #[cfg(unix)]
 mod platform {
     use super::Drive;
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    use std::path::{Path, PathBuf};
-
-    /// Filesystems that hold files, as opposed to /proc, /sys, tmpfs, squashfs snaps and so on.
-    const DISK_TYPES: &[&str] = &[
-        "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "vfat", "exfat",
-        "ntfs", "ntfs3", "fuseblk", "9p", "drvfs", "virtiofs", "nfs", "nfs4", "cifs", "smb3",
-    ];
-    /// Network filesystems can stall when the server is away: their free space isn't asked.
-    const NETWORK_TYPES: &[&str] = &["nfs", "nfs4", "cifs", "smb3"];
-    /// WSL's own plumbing, which isn't the user's files.
-    const HIDDEN: &[&str] = &[
-        "/mnt/wsl",
-        "/mnt/wslg",
-        "/usr/lib/wsl",
-        "/init",
-        "/boot/efi",
-    ];
+    use std::path::PathBuf;
 
     pub fn query() -> Vec<Drive> {
-        let Ok(mounts) = std::fs::read_to_string("/proc/mounts") else {
-            return vec![drive(Path::new("/"), "Root", true)];
-        };
-        let mut out: Vec<Drive> = Vec::new();
-        for line in mounts.lines() {
-            let mut f = line.split_whitespace();
-            let (Some(_dev), Some(point), Some(fstype)) = (f.next(), f.next(), f.next()) else {
-                continue;
-            };
-            let point = unescape(point);
-            if !DISK_TYPES.contains(&fstype)
-                || HIDDEN
-                    .iter()
-                    .any(|h| point == *h || point.starts_with(&format!("{h}/")))
-                || out.iter().any(|d| d.root == Path::new(&point))
-            {
-                continue;
-            }
-            let network = NETWORK_TYPES.contains(&fstype);
-            let label = match fstype {
-                // WSL mounts Windows drives at /mnt/<letter>.
-                "9p" | "drvfs" if point.starts_with("/mnt/") => "Windows drive",
-                _ if network => "Network drive",
-                _ if point == "/" => "Root",
-                _ => "Local disk",
-            };
-            out.push(drive(Path::new(&point), label, !network));
-        }
-        out.sort_by(|a, b| {
-            (a.root != Path::new("/"), &a.root).cmp(&(b.root != Path::new("/"), &b.root))
-        });
-        out
-    }
-
-    fn drive(root: &Path, label: &str, ask_space: bool) -> Drive {
-        Drive {
-            root: root.to_path_buf(),
-            label: label.to_string(),
-            space: if ask_space { space(root) } else { None },
-        }
-    }
-
-    /// (free, total) bytes of the filesystem holding `p`.
-    fn space(p: &Path) -> Option<(u64, u64)> {
-        let c = CString::new(p.as_os_str().as_bytes()).ok()?;
-        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-        // SAFETY: `c` is a valid C string and `st` a valid out-parameter.
-        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
-            return None;
-        }
-        let unit = st.f_frsize as u64;
-        Some((st.f_bavail as u64 * unit, st.f_blocks as u64 * unit))
-    }
-
-    /// /proc/mounts writes spaces and the like as octal escapes (`\040`).
-    fn unescape(s: &str) -> String {
-        let b = s.as_bytes();
-        let mut out = Vec::with_capacity(b.len());
-        let mut i = 0;
-        while i < b.len() {
-            let octal = |c: &u8| (b'0'..=b'7').contains(c);
-            if b[i] == b'\\'
-                && i + 3 < b.len()
-                && b[i + 1] <= b'3'
-                && b[i + 1..i + 4].iter().all(octal)
-            {
-                out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
-                i += 4;
-            } else {
-                out.push(b[i]);
-                i += 1;
-            }
-        }
-        PathBuf::from(std::ffi::OsStr::from_bytes(&out))
-            .display()
-            .to_string()
+        dtm_core::mounts::list()
+            .into_iter()
+            .map(|m| Drive {
+                root: PathBuf::from(m.point),
+                label: m.kind.label().to_string(),
+                space: m.space,
+            })
+            .collect()
     }
 }
 

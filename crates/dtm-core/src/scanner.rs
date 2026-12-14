@@ -11,12 +11,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Options for a scan.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScanOptions {
     /// Number of worker threads. Clamped to at least 1.
     pub threads: usize,
     /// Stop scanning after this long (useful for the Explorer preview). `None` = no limit.
     pub time_limit: Option<Duration>,
+    /// Told about each folder as the scan reads it (the WSL server streams the tree from it).
+    pub observer: Option<Arc<dyn ScanObserver>>,
 }
 
 impl Default for ScanOptions {
@@ -24,8 +26,29 @@ impl Default for ScanOptions {
         Self {
             threads: default_threads(),
             time_limit: None,
+            observer: None,
         }
     }
+}
+
+impl std::fmt::Debug for ScanOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScanOptions")
+            .field("threads", &self.threads)
+            .field("time_limit", &self.time_limit)
+            .field("observer", &self.observer.is_some())
+            .finish()
+    }
+}
+
+/// Hears about each folder as a scan reads it. Called on the scan's worker threads, so keep it
+/// quick (hand the work to another thread). A folder is always reported before any of its
+/// subfolders, so an observer that forwards these in order can rebuild the tree elsewhere.
+pub trait ScanObserver: Send + Sync {
+    /// `dir` has been listed: its files and subfolders (still pending) are published.
+    fn listed(&self, _dir: &Arc<DirNode>) {}
+    /// `dir` couldn't be read; it is now in [`DirState::Error`].
+    fn failed(&self, _dir: &Arc<DirNode>, _error: &std::io::Error) {}
 }
 
 /// Default number of scan threads: the number of logical CPUs.
@@ -69,6 +92,7 @@ struct Shared {
     counters: Counters,
     deadline: Option<Instant>,
     errors: Mutex<Vec<(PathBuf, String)>>,
+    observer: Option<Arc<dyn ScanObserver>>,
     /// Unix: the device the scan started on. Folders on other devices (other mounts, /proc,
     /// /sys, WSL's /mnt/c) are left out, like `du -x`.
     #[cfg(unix)]
@@ -219,6 +243,7 @@ impl Scanner {
             counters: Counters::default(),
             deadline: options.time_limit.map(|d| started + d),
             errors: Mutex::new(Vec::new()),
+            observer: options.observer.clone(),
             #[cfg(unix)]
             root_dev: {
                 use std::os::unix::fs::MetadataExt;
@@ -343,6 +368,10 @@ fn scan_dir<'s>(s: &rayon::Scope<'s>, node: Arc<DirNode>, path: PathBuf, shared:
 
     let children: Vec<Arc<DirNode>> = subdirs.iter().map(|(c, _)| c.clone()).collect();
     node.publish(files, children);
+    // Before the subfolders are queued, so the observer always hears of a folder first.
+    if let Some(o) = &shared.observer {
+        o.listed(&node);
+    }
 
     for (child, child_path) in subdirs {
         s.spawn(move |s| scan_dir(s, child, child_path, shared));
@@ -352,6 +381,9 @@ fn scan_dir<'s>(s: &rayon::Scope<'s>, node: Arc<DirNode>, path: PathBuf, shared:
 fn record_error(shared: &Shared, node: &Arc<DirNode>, path: PathBuf, e: std::io::Error) {
     node.set_state(DirState::Error);
     shared.counters.errors.fetch_add(1, Ordering::Relaxed);
+    if let Some(o) = &shared.observer {
+        o.failed(node, &e);
+    }
     push_error(shared, path, e);
 }
 

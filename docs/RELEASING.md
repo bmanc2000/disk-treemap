@@ -43,9 +43,6 @@ Pick the version: while the major version is 0, bump the minor version for new f
   PowerShell. `task installer` builds it locally (after
   `winget install JRSoftware.InnoSetup`).
 - `disk-treemap-v<version>-windows-x64.zip`: the portable app, with the PowerShell install scripts.
-- `disk-treemap_<version>_amd64.deb`: the Ubuntu/Debian package, built by `cargo-deb` on
-  Ubuntu 24.04 in the workflow's `deb` job from `[package.metadata.deb]` in
-  `crates/disk-treemap/Cargo.toml`. `task deb` builds it locally.
 - `SHA256SUMS.txt`: checksums of all of them.
 
 ## Code signing (optional)

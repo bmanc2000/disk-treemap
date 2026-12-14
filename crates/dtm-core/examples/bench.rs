@@ -18,6 +18,7 @@ fn main() {
             ScanOptions {
                 threads,
                 time_limit: None,
+                ..Default::default()
             },
         )
         .expect("scan");

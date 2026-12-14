@@ -45,12 +45,17 @@ pub struct DirNode {
 }
 
 impl DirNode {
-    pub(crate) fn new_root(path: PathBuf) -> Arc<Self> {
+    /// A new root for the tree of `path`. With [`new_child`](Self::new_child),
+    /// [`publish`](Self::publish) and [`set_state`](Self::set_state), this is how a tree is built
+    /// from another source than the scanner (the WSL client mirrors a remote scan this way).
+    pub fn new_root(path: PathBuf) -> Arc<Self> {
         let name = path.display().to_string().into_boxed_str();
         Arc::new(Self::blank(name, Weak::new(), Some(path)))
     }
 
-    pub(crate) fn new_child(parent: &Arc<DirNode>, name: Box<str>) -> Arc<Self> {
+    /// A new, pending subfolder of `parent`. It isn't one of `parent`'s children until
+    /// `parent` is [published](Self::publish) with it.
+    pub fn new_child(parent: &Arc<DirNode>, name: Box<str>) -> Arc<Self> {
         Arc::new(Self::blank(name, Arc::downgrade(parent), None))
     }
 
@@ -92,7 +97,9 @@ impl DirNode {
         }
     }
 
-    pub(crate) fn set_state(&self, s: DirState) {
+    /// Set the scan state: [`DirState::Error`] or [`DirState::Skipped`] for a folder that
+    /// wasn't listed. [`publish`](Self::publish) sets [`DirState::Done`].
+    pub fn set_state(&self, s: DirState) {
         self.state.store(s as u8, Ordering::Release);
     }
 
@@ -165,7 +172,7 @@ impl DirNode {
 
     /// Forget this directory's contents, to scan it again: its totals come off it and every
     /// ancestor, its files and subdirectories are dropped, and it's pending again.
-    pub(crate) fn reset(self: &Arc<Self>) {
+    pub fn reset(self: &Arc<Self>) {
         let bytes = self.size();
         let nfiles = self.file_count();
         let ndirs = self.dir_count();
@@ -187,8 +194,10 @@ impl DirNode {
         }
     }
 
-    /// Publish the result of listing this directory and add the totals to all ancestors.
-    pub(crate) fn publish(self: &Arc<Self>, files: Vec<FileEntry>, children: Vec<Arc<DirNode>>) {
+    /// Publish the result of listing this directory and add the totals to all ancestors. Call it
+    /// once per folder (after a [`reset`](Self::reset), again); `children` are made with
+    /// [`new_child`](Self::new_child) on this folder.
+    pub fn publish(self: &Arc<Self>, files: Vec<FileEntry>, children: Vec<Arc<DirNode>>) {
         let bytes: u64 = files.iter().map(|f| f.size).sum();
         let nfiles = files.len() as u64;
         let ndirs = children.len() as u64;
