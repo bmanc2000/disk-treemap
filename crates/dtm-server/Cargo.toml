@@ -1,0 +1,20 @@
+[package]
+name = "dtm-server"
+description = "disk-treemap-server: scans a WSL distro for the Windows app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "disk-treemap-server"
+path = "src/main.rs"
+
+[dependencies]
+dtm-core = { path = "../dtm-core" }
+dtm-proto = { path = "../dtm-proto" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"

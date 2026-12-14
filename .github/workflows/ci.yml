@@ -41,7 +41,7 @@ jobs:
         run: ./scripts/build-installer.ps1
 
   linux:
-    # The scanner's Linux side (one filesystem, /proc/mounts), which the WSL server runs on. The
+    # The WSL server and the scanner's Linux side (one filesystem, /proc/mounts) it runs on. The
     # app itself is Windows-only from 2.0: see docs/design/wsl-server.md.
     runs-on: ubuntu-24.04
     steps:
@@ -51,6 +51,6 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy -p dtm-core --all-targets
+        run: cargo clippy -p dtm-core -p dtm-proto -p dtm-server --all-targets
       - name: Test
-        run: cargo test -p dtm-core
+        run: cargo test -p dtm-core -p dtm-proto -p dtm-server

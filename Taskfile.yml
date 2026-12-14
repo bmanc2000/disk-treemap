@@ -34,6 +34,12 @@ tasks:
     cmds:
       - cargo build --workspace --release
 
+  server:
+    desc: "Linux/WSL: build disk-treemap-server (release), the WSL side of 2.0"
+    platforms: [linux]
+    cmds:
+      - cargo build -p dtm-server --release
+
   run:
     desc: Run the app (debug build); arguments after --
     cmds:

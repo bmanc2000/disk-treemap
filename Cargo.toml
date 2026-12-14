@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/dtm-core", "crates/dtm-layout", "crates/disk-treemap", "crates/dtm-preview"]
+members = [
+    "crates/dtm-core",
+    "crates/dtm-layout",
+    "crates/dtm-proto",
+    "crates/dtm-server",
+    "crates/disk-treemap",
+    "crates/dtm-preview",
+]
 
 [workspace.package]
 version = "1.1.1"
