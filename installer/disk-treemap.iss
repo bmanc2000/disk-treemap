@@ -52,6 +52,8 @@ Name: "contextmenu"; Description: "Add ""Open in Disk Treemap"" to the right-cli
 
 [Files]
 Source: "{#BinDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; The WSL server, which the app installs into a distro to scan it (docs/design/wsl-server.md).
+Source: "{#BinDir}\wsl\x86_64\disk-treemap-server"; DestDir: "{app}\wsl\x86_64"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 

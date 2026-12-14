@@ -15,6 +15,8 @@ env:
 
 jobs:
   build-test:
+    # Needs the WSL server the linux job builds, for the installer.
+    needs: linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +38,10 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
+      - uses: actions/download-artifact@v4
+        with:
+          name: wsl-server
+          path: target/release/wsl/x86_64
       - name: Installer
         shell: pwsh
         run: ./scripts/build-installer.ps1
@@ -54,3 +60,13 @@ jobs:
         run: cargo clippy -p dtm-core -p dtm-proto -p dtm-server --all-targets
       - name: Test
         run: cargo test -p dtm-core -p dtm-proto -p dtm-server
+      - name: WSL server (static, x86_64)
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build -p dtm-server --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-server
+          path: target/x86_64-unknown-linux-musl/release/disk-treemap-server
+          if-no-files-found: error
+          retention-days: 7
