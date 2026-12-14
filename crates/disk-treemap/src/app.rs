@@ -6,10 +6,12 @@ mod panels;
 use crate::blur::GpuBlur;
 use crate::breakdown::Breakdown;
 use crate::drives::{Drive, Drives};
+use crate::scan::Scan;
 use crate::settings::Settings;
 use crate::treemap::TreemapView;
+use crate::wsl::{self, Wsl};
 use crate::{style, tree, Args};
-use dtm_core::{format, Category, DirNode, ScanHandle, ScanOptions, Scanner};
+use dtm_core::{format, Category, DirNode, ScanOptions, Scanner};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense,
 };
@@ -105,9 +107,14 @@ enum Cmd {
 
 pub struct App {
     settings: Settings,
-    scan: Option<ScanHandle>,
+    scan: Option<Scan>,
     /// A folder of the scan being read again ("Rescan this folder"); its root is that folder.
-    folder_rescan: Option<ScanHandle>,
+    folder_rescan: Option<Scan>,
+    /// WSL distros, and connections to their servers.
+    wsl: Arc<Wsl>,
+    /// A WSL scan being set up (the distro starting, the server being installed): the current
+    /// scan stays on screen until it starts.
+    pending: Option<(wsl::Pending, PathBuf)>,
     /// The treemap and type breakdown have caught up with the finished folder rescan.
     folder_rescan_shown: bool,
     root: Option<Arc<DirNode>>,
@@ -168,6 +175,8 @@ impl App {
             settings,
             scan: None,
             folder_rescan: None,
+            wsl: Wsl::new(cc.egui_ctx.clone()),
+            pending: None,
             folder_rescan_shown: false,
             root: None,
             focus: None,
@@ -206,13 +215,15 @@ impl App {
         app
     }
 
+    /// Scan `path`: here, or in a WSL distro when it's a `\\wsl.localhost\...` path.
     fn start_scan(&mut self, path: PathBuf) {
-        if let Some(old) = self.scan.take() {
-            old.cancel();
+        if let Some((distro, linux_path)) = wsl::parse_unc(&path) {
+            self.error = None;
+            let pending = self.wsl.scan(distro, linux_path, self.settings.threads);
+            self.pending = Some((pending, path));
+            return;
         }
-        if let Some(old) = self.folder_rescan.take() {
-            old.cancel();
-        }
+        self.pending = None;
         match Scanner::start(
             &path,
             ScanOptions {
@@ -221,25 +232,7 @@ impl App {
                 ..Default::default()
             },
         ) {
-            Ok(h) => {
-                let root = h.root().clone();
-                // Keep the focus on the same folder when rescanning, if it still exists.
-                let old_focus = self.focus.as_ref().map(|f| f.path());
-                self.expanded.clear();
-                self.expanded.insert(key(&root));
-                self.root = Some(root.clone());
-                self.focus = Some(root.clone());
-                self.selection = Some(Selection::dir(root));
-                self.scan = Some(h);
-                self.error = None;
-                self.error_list.clear();
-                self.error_list_count = None;
-                self.treemap.invalidate();
-                self.breakdown.invalidate();
-                self.pending_focus = old_focus.filter(|p| p.starts_with(&path) && p != &path);
-                self.settings.last_path = Some(path.display().to_string());
-                self.settings.save();
-            }
+            Ok(h) => self.show_scan(Scan::Local(h), path),
             Err(e) => {
                 self.error = Some(format!(
                     "Can't scan {}: {}",
@@ -248,6 +241,53 @@ impl App {
                 ))
             }
         }
+    }
+
+    /// A WSL scan being set up has started, or failed.
+    fn poll_pending(&mut self) {
+        let Some(result) = self.pending.as_ref().and_then(|(p, _)| p.poll()) else {
+            return;
+        };
+        let Some((_, path)) = self.pending.take() else {
+            return;
+        };
+        match result {
+            Ok(remote) => self.show_scan(Scan::Wsl(remote), path),
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Show `scan`, a scan of `path` that has just started, in place of the current one.
+    fn show_scan(&mut self, scan: Scan, path: PathBuf) {
+        if let Some(old) = self.scan.take() {
+            old.cancel();
+        }
+        if let Some(old) = self.folder_rescan.take() {
+            old.cancel();
+        }
+        let root = scan.root().clone();
+        // Keep the focus on the same folder when rescanning, if it still exists.
+        let old_focus = self.focus.as_ref().map(|f| f.path());
+        self.expanded.clear();
+        self.expanded.insert(key(&root));
+        self.root = Some(root.clone());
+        self.focus = Some(root.clone());
+        self.selection = Some(Selection::dir(root.clone()));
+        self.scan = Some(scan);
+        self.error = None;
+        self.error_list.clear();
+        self.error_list_count = None;
+        self.treemap.invalidate();
+        self.breakdown.invalidate();
+        // A WSL scan's root is the folder the server resolved (`~`, links): focus by that.
+        let path = if wsl::parse_unc(&path).is_some() {
+            root.path()
+        } else {
+            path
+        };
+        self.pending_focus = old_focus.filter(|p| p.starts_with(&path) && p != &path);
+        self.settings.last_path = Some(path.display().to_string());
+        self.settings.save();
     }
 
     fn rescan(&mut self) {
@@ -322,12 +362,8 @@ impl App {
         {
             self.selection = Some(Selection::dir(dir.clone()));
         }
-        let options = ScanOptions {
-            threads: self.settings.threads,
-            time_limit: None,
-            ..Default::default()
-        };
-        match Scanner::rescan(&dir, options) {
+        let Some(scan) = &self.scan else { return };
+        match scan.rescan(&dir, self.settings.threads) {
             Ok(h) => {
                 self.folder_rescan = Some(h);
                 self.folder_rescan_shown = false;
@@ -534,11 +570,9 @@ impl App {
                     cmds.push(Cmd::OpenFolder);
                 }
                 ui.menu_button("Scan drive", |ui| {
-                    for d in self.drives.get().to_vec() {
-                        if drive_row(ui, &d, 330.0).clicked() {
-                            cmds.push(Cmd::Scan(d.root.clone()));
-                            ui.close();
-                        }
+                    if let Some(root) = self.drive_rows(ui, 330.0) {
+                        cmds.push(Cmd::Scan(root));
+                        ui.close();
                     }
                 });
                 if let Some(last) = self.settings.last_path.clone().filter(|_| !has_root) {
@@ -987,10 +1021,8 @@ impl App {
             let width = 420.0f32.min(ui.available_width() - 20.0);
             egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
                 ui.set_width(width);
-                for d in self.drives.get().to_vec() {
-                    if drive_row(ui, &d, width).clicked() {
-                        cmds.push(Cmd::Scan(d.root.clone()));
-                    }
+                if let Some(root) = self.drive_rows(ui, width) {
+                    cmds.push(Cmd::Scan(root));
                 }
             });
             ui.add_space(12.0);
@@ -1003,11 +1035,50 @@ impl App {
                     cmds.push(Cmd::Scan(PathBuf::from(last)));
                 }
             }
+            if let Some((pending, _)) = &self.pending {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(12.0));
+                    ui.label(pending.status());
+                });
+            }
             if let Some(e) = &self.error {
                 ui.add_space(12.0);
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
         });
+    }
+
+    /// The drives, then the WSL distros, as clickable rows: the root of the one clicked.
+    /// Scanning a distro scans its `/` in the distro.
+    fn drive_rows(&mut self, ui: &mut egui::Ui, width: f32) -> Option<PathBuf> {
+        let mut picked = None;
+        for d in self.drives.get().to_vec() {
+            if drive_row(ui, &d, width).clicked() {
+                picked = Some(d.root.clone());
+            }
+        }
+        let distros = self.wsl.distros();
+        if !distros.is_empty() {
+            ui.add_space(4.0);
+            ui.weak("  WSL");
+        }
+        for d in distros {
+            let distro = Drive {
+                root: wsl::unc(&d.name, "/"),
+                label: if d.running {
+                    "Linux · running"
+                } else {
+                    "Linux"
+                }
+                .into(),
+                space: self.wsl.space(&d.name),
+            };
+            if drive_row(ui, &distro, width).clicked() {
+                picked = Some(distro.root);
+            }
+        }
+        picked
     }
 }
 
@@ -1117,9 +1188,10 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if self.scanning() {
+        if self.scanning() || self.pending.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
+        self.poll_pending();
         self.resolve_pending_focus();
         style::set_window_opacity(if self.see_through() {
             self.settings.window_opacity

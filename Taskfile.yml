@@ -40,6 +40,12 @@ tasks:
     cmds:
       - cargo build -p dtm-server --release
 
+  wsl-server:
+    desc: "Windows: build the WSL server in your default distro and put it by the app (target/*/wsl)"
+    platforms: [windows]
+    cmds:
+      - wsl.exe --cd "{{.ROOT_DIR}}" --exec bash scripts/build-wsl-server.sh
+
   run:
     desc: Run the app (debug build); arguments after --
     cmds:

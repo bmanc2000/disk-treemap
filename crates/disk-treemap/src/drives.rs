@@ -15,8 +15,11 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// "C:" style name; on Linux, the mount point.
+    /// "C:" style name; on Linux, the mount point; for a WSL distro, its name.
     pub fn letter(&self) -> String {
+        if let Some((distro, _)) = crate::wsl::parse_unc(&self.root) {
+            return distro;
+        }
         self.root
             .display()
             .to_string()

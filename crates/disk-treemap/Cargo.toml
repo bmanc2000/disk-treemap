@@ -10,6 +10,7 @@ readme = "../../README.md"
 [dependencies]
 dtm-core = { path = "../dtm-core" }
 dtm-layout = { path = "../dtm-layout" }
+dtm-proto = { path = "../dtm-proto" }
 eframe = "0.38.0"
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }

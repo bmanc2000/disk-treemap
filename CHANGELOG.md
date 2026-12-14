@@ -16,6 +16,11 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
 - `disk-treemap-server` (`dtm-server`), which scans a WSL distro for the Windows app over
   stdin/stdout, and its protocol (`dtm-proto`): one message per folder as the scan reads it,
   rescans of a folder, and the distro's disks. It refuses Windows drives such as `/mnt/c`.
+- **Scan WSL distros from the app.** The drive picker lists your WSL distros; picking one scans
+  it inside the distro, through `disk-treemap-server`, which the app installs there the first
+  time. Opening a `\\wsl.localhost\…` or `\\wsl$\…` folder (folder dialog, command line)
+  scans it the same way. Rescan this folder, Show in folder and Copy path work as for local
+  folders. The status bar shows the distro starting and the server being installed.
 
 ### Removed
 - The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.

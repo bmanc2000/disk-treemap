@@ -1,6 +1,6 @@
 # Disk Treemap 2.0: scanning WSL distros from the Windows app
 
-Status: **in progress** (Phase 3 next). Target release: **2.0.0**.
+Status: **in progress** (Phase 3 done; Phase 4 next). Target release: **2.0.0**.
 
 The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
 `disk-treemap-server`, a small program running inside the distro, much as VS Code works with
@@ -108,7 +108,7 @@ installs the matching one; old versions are cleaned up.
 | 0 | Measurements (throwaway code) | ✅ |
 | 1 | `dtm-core`: scan observer, tree building, mounts. Drop the Linux GUI build and packaging. | ✅ |
 | 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ✅ |
-| 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ⏳ |
+| 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ✅ |
 | 4 | Resident server: `serve`, `connect`, cached scans, idle timeout, optional systemd unit | ⏳ |
 | 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ⏳ |
 | 6 | Packaging and release 2.0.0 | ⏳ |
@@ -157,3 +157,29 @@ runs the server from Windows and scans through it, as the app will. On u24 (serv
 | `/mnt/c/Users` | refused: on a Windows drive | |
 
 Connecting took 40-60 ms each time. One frame per folder is cheap enough: 53k frames for `/`.
+
+## Phase 3: the Windows client
+
+- **`Scan`** (`scan.rs`) is a local `ScanHandle` or a `wsl::RemoteScan`, with the calls the app
+  makes: root, progress, errors, cancel, rescan. Both give a `DirNode` tree.
+- **Routing.** `start_scan` sends any `\\wsl.localhost\<distro>\…` or `\\wsl$\…` path to
+  the distro. The tree's root is that UNC path, so Show in folder, Copy path, the title and
+  "Scan … again" all work unchanged.
+- **Connecting** (`wsl/client.rs`, on a thread, steps shown in the status bar): probe the distro
+  (`uname -m`, installed builds); install the server for its architecture if this build's key
+  (`<version>-<FNV hash of the binary>`) isn't there, piping it through `wsl.exe` and removing
+  other builds; start it with `wsl.exe --exec /bin/sh -c 'exec …/disk-treemap-server --stdio'`;
+  handshake. One connection per distro; a reader thread applies events to each scan's `Mirror`.
+  If the server goes away, running scans end with "Lost the connection", and the next scan
+  reconnects. Closing the app ends the server (its stdin closes).
+- **Server binaries** ship next to the app in `wsl\<arch>\disk-treemap-server`
+  (`DISK_TREEMAP_WSL_DIR` overrides). `task wsl-server` builds a static musl one in the default
+  distro for development; Phase 6 builds them in CI.
+- **Drive picker**: a WSL section lists the distros (`wsl.exe -l -v`, refreshed in the
+  background, Docker Desktop's left out), with free space once connected. Picking one scans `/`.
+- **Tested**: an opt-in test drives the real client against a distro
+  (`$env:DTM_TEST_DISTRO='u24'; cargo test -p disk-treemap -- --ignored`): it installs the
+  server, scans a folder, rescans a changed subfolder and checks `/mnt/c` is refused. Started
+  from the command line on `\\wsl.localhost\u24\home\basu`, the app installed the server,
+  scanned, and the server ended when the app closed. Not yet tried: the UI by eye (the screen was
+  locked), and a connection lost mid-scan (`wsl --shutdown`).
