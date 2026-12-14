@@ -33,7 +33,8 @@ chmod 755 "$t"
 mv -f "$t" "$d/disk-treemap-server"
 for x in "$base"/*; do [ "$x" = "$d" ] || rm -rf -- "$x"; done"#;
 
-const RUN: &str = r#"exec "$HOME/.local/share/disk-treemap/server/$1/disk-treemap-server" --stdio"#;
+/// Reach this build's resident server, starting it if need be (see dtm-server's `connect`).
+const RUN: &str = r#"exec "$HOME/.local/share/disk-treemap/server/$1/disk-treemap-server" connect"#;
 
 /// A server build: its key, and the binary.
 type ServerBuild = (String, Arc<Vec<u8>>);

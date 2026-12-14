@@ -172,7 +172,8 @@ is reached. Files in one folder that are each too small to see are merged into a
   background). A `\\wsl.localhost\<distro>\…` or `\\wsl$\…` path, however it arrives (picker,
   folder dialog, command line), is scanned by `disk-treemap-server` in the distro: the app
   installs it there if this build isn't (`~/.local/share/disk-treemap/server/<version>-<hash>`,
-  piped in through `wsl.exe`), starts it with `wsl.exe --exec`, keeps one connection per distro,
+  piped in through `wsl.exe`), starts it with `wsl.exe --exec … connect` (which reaches the distro's resident server, or
+  starts it; it exits after 5 idle minutes), keeps one connection per distro,
   and rebuilds the stream with `dtm_proto::Mirror`. The tree's root is the folder's
   `\\wsl.localhost` path, so every path the app derives (Show in folder, Copy path) is one
   Windows can open. Connecting runs on a thread; the status bar shows each step, and the shown

@@ -21,6 +21,9 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
   time. Opening a `\\wsl.localhost\…` or `\\wsl$\…` folder (folder dialog, command line)
   scans it the same way. Rescan this folder, Show in folder and Copy path work as for local
   folders. The status bar shows the distro starting and the server being installed.
+- The WSL server stays running for 5 minutes after the app closes, shared by any number of
+  app windows, so scanning the distro again soon after needs no new server. Then it exits and
+  lets the distro stop.
 
 ### Removed
 - The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.
