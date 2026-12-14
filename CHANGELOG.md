@@ -24,6 +24,10 @@ Work toward 2.0: scanning WSL distros from the Windows app, through a server in 
 - The WSL server stays running for 5 minutes after the app closes, shared by any number of
   app windows, so scanning the distro again soon after needs no new server. Then it exits and
   lets the distro stop.
+- WSL locations read as `u24: /home/me` in the title, the breadcrumb and the folder tree, and
+  WSL items have **Copy Linux path** on their right-click menu.
+- If a distro shuts down while its scan is shown, the status bar says so and offers **Scan
+  again**, which reconnects.
 
 ### Removed
 - The Linux version of the app: no more `.deb`, Linux install scripts or Linux app builds in CI.

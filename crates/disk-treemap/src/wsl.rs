@@ -48,6 +48,14 @@ pub fn unc(distro: &str, linux_path: &str) -> PathBuf {
     PathBuf::from(format!(r"\\wsl.localhost\{distro}\{tail}"))
 }
 
+/// A path as people read it: `u24: /home/me` for a WSL path, the path itself otherwise.
+pub fn display(path: &Path) -> String {
+    match parse_unc(path) {
+        Some((distro, linux)) => format!("{distro}: {linux}"),
+        None => path.display().to_string(),
+    }
+}
+
 /// A `wsl.exe` command that shows no console window and writes UTF-8.
 fn wsl_command() -> Command {
     let mut cmd = Command::new("wsl.exe");
@@ -242,6 +250,12 @@ mod tests {
             Some(("u24".into(), "/x".into()))
         );
         assert_eq!(p(r"C:\Users"), None);
+        assert_eq!(
+            display(Path::new(r"\\wsl.localhost\u24\home\me")),
+            "u24: /home/me"
+        );
+        assert_eq!(display(Path::new(r"\\wsl.localhost\u24\")), "u24: /");
+        assert_eq!(display(Path::new(r"C:\Users")), r"C:\Users");
         assert_eq!(p(r"\\server\share"), None);
         assert_eq!(
             unc("u24", "/home/me"),
@@ -338,7 +352,24 @@ mod tests {
         let refused = wait(&wsl.scan(distro.clone(), "/mnt/c".into(), 1));
         assert!(refused.is_err_and(|e| e.contains("Windows drive")));
 
-        drop(scan);
+        // The server goes away (as when the distro shuts down): the scan says so, a folder
+        // rescan is refused, and a new scan reconnects, starting a new server.
+        assert_eq!(scan.failure(), None);
+        sh("pkill -f 'disk-treemap-server[ ]serve' || true");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while scan.failure().is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(scan.failure(), Some(format!("Disconnected from {distro}")));
+        assert!(scan
+            .rescan(&x)
+            .is_err_and(|e| e.contains("scan the whole folder")));
+        let again = wait(&wsl.scan(distro.clone(), dir.clone(), 2)).expect("reconnects");
+        finish(&again);
+        assert_eq!(again.root().size(), 305);
+        assert_eq!(again.failure(), None);
+
+        drop((scan, again));
         sh(&format!("rm -r {dir}"));
     }
 }

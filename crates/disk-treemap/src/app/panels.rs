@@ -765,6 +765,14 @@ impl App {
             if let Some(why) = scan.failure() {
                 ui.separator();
                 ui.colored_label(ui.visuals().error_fg_color, why);
+                // A WSL distro went away: scanning again reconnects (and starts it).
+                if ui
+                    .button("Scan again")
+                    .on_hover_text("Reconnect and scan this folder again (F5)")
+                    .clicked()
+                {
+                    cmds.push(Cmd::Rescan);
+                }
             }
             if self.pending.is_some() {
                 ui.separator();

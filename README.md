@@ -68,7 +68,8 @@ Version 2.0 (in progress) scans WSL distros from the Windows app, through a smal
 runs inside the distro, so a distro's files are read at native speed rather than through
 `\\wsl.localhost`. Pick a distro under **WSL** in the drive picker, or open any
 `\\wsl.localhost\<distro>\…` folder. The first time, the app installs the server in the distro
-(in `~/.local/share/disk-treemap/server`). In a development build, run `task wsl-server` first:
+(in `~/.local/share/disk-treemap/server`). The server stays for 5 minutes after the app closes,
+then exits so the distro can stop. WSL items have **Copy Linux path** on their right-click menu. In a development build, run `task wsl-server` first:
 it builds the server in your default distro and puts it next to the app. The design and progress are in
 [docs/design/wsl-server.md](docs/design/wsl-server.md). The Linux version of the app, and its
 `.deb`, ended with 1.1.1.
