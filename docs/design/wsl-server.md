@@ -1,6 +1,6 @@
 # Disk Treemap 2.0: scanning WSL distros from the Windows app
 
-Status: **in progress** (Phase 3 done; Phase 4 next). Target release: **2.0.0**.
+Status: **in progress** (Phase 4 done; Phase 5 next). Target release: **2.0.0**.
 
 The Windows app becomes the front end for WSL: it scans a distro's own filesystem through
 `disk-treemap-server`, a small program running inside the distro, much as VS Code works with
@@ -109,7 +109,7 @@ installs the matching one; old versions are cleaned up.
 | 1 | `dtm-core`: scan observer, tree building, mounts. Drop the Linux GUI build and packaging. | ✅ |
 | 2 | `dtm-proto` and `dtm-server` (`--stdio`), with an end-to-end test | ✅ |
 | 3 | Windows client: distros, server install, mirrored tree, drive picker. **First usable build.** | ✅ |
-| 4 | Resident server: `serve`, `connect`, cached scans, idle timeout, optional systemd unit | ⏳ |
+| 4 | Resident server: `serve`, `connect`, idle timeout (cached scans and the systemd unit left out: see below) | ✅ |
 | 5 | Remote actions and polish: rescan, Show in folder, paths, `\\wsl.localhost` routing, reconnect | ⏳ |
 | 6 | Packaging and release 2.0.0 | ⏳ |
 
@@ -183,3 +183,35 @@ Connecting took 40-60 ms each time. One frame per folder is cheap enough: 53k fr
   from the command line on `\\wsl.localhost\u24\home\basu`, the app installed the server,
   scanned, and the server ended when the app closed. Not yet tried: the UI by eye (the screen was
   locked), and a connection lost mid-scan (`wsl --shutdown`).
+
+## Phase 4: the resident server
+
+- **`disk-treemap-server connect`** is what the app runs now. It reaches this build's resident
+  server through a Unix socket next to the binary (`server.sock`, mode 0600, so only its owner
+  can connect), or starts one (`serve`, in its own session with `setsid`) and waits until it
+  answers with the magic. Then it relays stdin/stdout, passing each chunk on at once. Because it
+  waits for the server's answer, it never exits before the server has detached (the Phase 0
+  race). If no server can be reached, it serves the app itself, as `--stdio` does.
+- **`serve`** handles any number of clients, each with its own session, and exits once it has had
+  no clients for 5 minutes (`DISK_TREEMAP_SERVER_IDLE`, in seconds), removing its socket. It
+  keeps the distro running only that long after the app closes.
+- **Each build has its own socket**, in its own install folder, so an app never reaches a server
+  of another build. Installing a new build removes the old folder; a server of the old build
+  still running just idles out.
+- **Tested**: a Linux test starts two `connect` clients, which share one server and both scan;
+  the server stays while one is connected, exits after its idle time once both have gone, and the
+  next client starts a new one. From Windows, the app's WSL test now goes through `connect`: the
+  first run (installing the new build, starting the server) took 4.2 s in all, the second 1.0 s.
+  Watched from Windows afterwards, u24 stayed up while the server idled (still running 300 s
+  after the last client) and had stopped by 320 s: the server left at 5 minutes and WSL stopped
+  the distro shortly after.
+
+**Left out, on purpose:**
+
+- **Cached scans.** Warm scans in the distro take 0.05-0.4 s (Phase 0 and 2), so a cache would
+  save little and show stale sizes. The page cache, which is what makes a second scan fast,
+  lasts as long as the distro runs anyway.
+- **A systemd unit that starts the server with the distro.** A server with no idle timeout keeps
+  the WSL VM, and its memory, up until `wsl --shutdown` (Phase 0: a running process keeps the
+  distro up). Starting on demand costs about 65 ms when the distro is running, and the distro has
+  to be started by something anyway. Easy to add later if it's wanted.
