@@ -771,7 +771,7 @@ fn largest(root: &Arc<DirNode>, n: usize) -> Vec<(String, u64, Option<u32>)> {
             Some(rgb(Category::from_name(&f.name).colors().0)),
         )
     }));
-    items.sort_by(|a, b| b.1.cmp(&a.1));
+    items.sort_by_key(|x| std::cmp::Reverse(x.1));
     items.truncate(n);
     items
 }

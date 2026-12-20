@@ -174,6 +174,81 @@ fn junctions_are_not_followed() {
     assert_eq!(root.dir_count(), 3);
 }
 
+/// Makes `path` a sparse file of length `len` with nothing written. `false` if the file system
+/// or the machine can't (no `fsutil`, or FAT).
+#[cfg(windows)]
+fn make_sparse(path: &Path, len: u64) -> bool {
+    fs::File::create(path).unwrap();
+    let made = std::process::Command::new("fsutil")
+        .args(["sparse", "setflag"])
+        .arg(path)
+        .output();
+    if !matches!(made, Ok(out) if out.status.success()) {
+        return false;
+    }
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_len(len).unwrap();
+    true
+}
+
+/// The counted size of the file `name` directly inside `dir`.
+#[cfg(windows)]
+fn counted(dir: &dtm_core::DirNode, name: &str) -> u64 {
+    let files = dir.sorted_files();
+    files.iter().find(|f| &*f.name == name).unwrap().size
+}
+
+/// A file's size is what it takes on disk when that is less than its length: a 1 GiB sparse
+/// file with nothing written counts as (nearly) nothing. Cloud placeholders and compressed
+/// files go the same way.
+#[cfg(windows)]
+#[test]
+fn sparse_files_count_their_bytes_on_disk() {
+    const GIB: u64 = 1 << 30;
+    let dir = sample_tree();
+    let sparse = dir.path().join("sparse.bin");
+    if !make_sparse(&sparse, GIB) {
+        eprintln!("fsutil sparse not available, skipping");
+        return;
+    }
+    assert_eq!(fs::metadata(&sparse).unwrap().len(), GIB);
+
+    let root = Scanner::scan_blocking(dir.path(), ScanOptions::default()).unwrap();
+    let size = counted(&root, "sparse.bin");
+    assert!(size < 1 << 20, "sparse file counted as {size} bytes");
+    assert_eq!(root.size(), 1000 + size);
+}
+
+/// The same holds for a file whose path is longer than MAX_PATH (260 characters).
+#[cfg(windows)]
+#[test]
+fn sparse_files_on_long_paths_count_their_bytes_on_disk() {
+    const GIB: u64 = 1 << 30;
+    let dir = tempfile::tempdir().unwrap();
+    let sparse = dir.path().join("sparse.bin");
+    if !make_sparse(&sparse, GIB) {
+        eprintln!("fsutil sparse not available, skipping");
+        return;
+    }
+    // std handles long paths itself, so the folders and the move work at any length.
+    let mut deep = dir.path().to_path_buf();
+    while deep.as_os_str().len() < 300 {
+        deep.push("a-folder-name-of-forty-characters-long-x");
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let moved = deep.join("sparse.bin");
+    fs::rename(&sparse, &moved).unwrap();
+    assert!(moved.as_os_str().len() > 260);
+
+    let root = Scanner::scan_blocking(dir.path(), ScanOptions::default()).unwrap();
+    let mut node = root.clone();
+    while let Some(child) = node.sorted_children().into_iter().next() {
+        node = child;
+    }
+    let size = counted(&node, "sparse.bin");
+    assert!(size < 1 << 20, "sparse file counted as {size} bytes");
+}
+
 #[test]
 fn rescan_brings_a_subtree_up_to_date() {
     let dir = sample_tree();
