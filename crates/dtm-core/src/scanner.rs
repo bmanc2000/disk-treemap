@@ -350,7 +350,7 @@ fn scan_dir<'s>(s: &rayon::Scope<'s>, node: Arc<DirNode>, path: PathBuf, shared:
             subdirs.push((child, entry.path()));
         } else {
             // On Windows, DirEntry::metadata uses the data from FindNextFile: no extra syscall.
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let size = entry.metadata().map(|m| disk_size(&entry, &m)).unwrap_or(0);
             files.push(FileEntry { name, size });
         }
     }
@@ -376,6 +376,76 @@ fn scan_dir<'s>(s: &rayon::Scope<'s>, node: Arc<DirNode>, path: PathBuf, shared:
     for (child, child_path) in subdirs {
         s.spawn(move |s| scan_dir(s, child, child_path, shared));
     }
+}
+
+/// The size to count for a file. Its length, except on Windows for a file that isn't all on
+/// disk: a cloud placeholder (OneDrive "online-only"), a sparse file or an NTFS-compressed file
+/// counts the space it takes, as Explorer's "Size on disk" does. The attributes come with the
+/// folder listing, so other files cost nothing extra. A file that would be fetched from the
+/// cloud or offline storage just by opening it counts as 0 and is never opened; the others are
+/// asked with an attribute-only query, which doesn't download them.
+#[cfg(windows)]
+fn disk_size(entry: &std::fs::DirEntry, meta: &std::fs::Metadata) -> u64 {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Foundation::{GetLastError, SetLastError, NO_ERROR};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetCompressedFileSizeW, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_OFFLINE,
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        FILE_ATTRIBUTE_SPARSE_FILE, INVALID_FILE_SIZE,
+    };
+    const NOT_LOCAL: u32 = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN;
+    const NOT_ALL_ON_DISK: u32 = FILE_ATTRIBUTE_COMPRESSED
+        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        | FILE_ATTRIBUTE_SPARSE_FILE;
+
+    let attributes = meta.file_attributes();
+    if attributes & NOT_LOCAL != 0 {
+        return 0;
+    }
+    let len = meta.len();
+    if attributes & NOT_ALL_ON_DISK == 0 {
+        return len;
+    }
+    let path = wide_path(&entry.path());
+    let mut high = 0u32;
+    // SAFETY: `path` is NUL-terminated and `high` is a valid out pointer.
+    let low = unsafe {
+        SetLastError(NO_ERROR);
+        GetCompressedFileSizeW(path.as_ptr(), &mut high)
+    };
+    // INVALID_FILE_SIZE is also a valid low word, so check the error too.
+    if low == INVALID_FILE_SIZE && unsafe { GetLastError() } != NO_ERROR {
+        return len;
+    }
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+/// `path` as a NUL-terminated wide string a raw Win32 call accepts at any length. std adds the
+/// `\\?\` prefix to long paths behind the scenes; a direct call has to do it itself. Short paths
+/// are left as they are, since a verbatim path isn't normalised (`..` would no longer work).
+#[cfg(windows)]
+fn wide_path(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    const MAX_PATH: usize = 260;
+    let w: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let starts = |p: &str| w.starts_with(&p.encode_utf16().collect::<Vec<_>>());
+    let mut out = Vec::with_capacity(w.len() + 9);
+    if w.len() < MAX_PATH || starts(r"\\?\") || starts(r"\\.\") {
+        out.extend_from_slice(&w);
+    } else if starts(r"\\") {
+        out.extend(r"\\?\UNC\".encode_utf16());
+        out.extend_from_slice(&w[2..]);
+    } else {
+        out.extend(r"\\?\".encode_utf16());
+        out.extend_from_slice(&w);
+    }
+    out.push(0);
+    out
+}
+
+#[cfg(not(windows))]
+fn disk_size(_entry: &std::fs::DirEntry, meta: &std::fs::Metadata) -> u64 {
+    meta.len()
 }
 
 fn record_error(shared: &Shared, node: &Arc<DirNode>, path: PathBuf, e: std::io::Error) {

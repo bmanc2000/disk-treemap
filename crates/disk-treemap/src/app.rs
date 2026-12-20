@@ -794,7 +794,7 @@ impl App {
                 None => reasons.push((r.to_string(), 1)),
             }
         }
-        reasons.sort_by(|a, b| b.1.cmp(&a.1));
+        reasons.sort_by_key(|x| std::cmp::Reverse(x.1));
 
         let mut open = true;
         let list = &self.error_list;

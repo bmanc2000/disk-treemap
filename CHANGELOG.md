@@ -6,6 +6,13 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Fixed
+- Files that aren't all on disk now count the space they take, so a drive's total lines up
+  with Explorer's "Used space". OneDrive online-only files used to count at their full size,
+  though they take no space until downloaded, which could make a drive look more than twice as
+  full; sparse and NTFS-compressed files were overcounted the same way. Other files cost
+  nothing extra to scan, and the scan never downloads a cloud file.
+
 ## [2.0.0] - 2026-12-13
 
 Work toward 2.0: scanning WSL distros from the Windows app, through a server in the distro
