@@ -2,7 +2,8 @@
 .SYNOPSIS
   Builds the Windows installer (target\installer\disk-treemap-<version>-setup.exe) from the
   release build with Inno Setup 6. Run `cargo build --release` (or `task build:release`) first,
-  and put the WSL server at <BinDir>\wsl\x86_64\disk-treemap-server (`task wsl-server`).
+  put the WSL server at <BinDir>\wsl\x86_64\disk-treemap-server (`task wsl-server`), and write
+  <BinDir>\THIRD_PARTY_NOTICES.html (`task notices`).
 #>
 param([string]$BinDir = 'target\release', [string]$OutDir = 'target\installer')
 $ErrorActionPreference = 'Stop'
@@ -23,6 +24,9 @@ foreach ($f in 'disk-treemap.exe', 'dtm_preview.dll') {
 }
 if (-not (Test-Path (Join-Path $BinDir 'wsl\x86_64\disk-treemap-server'))) {
     throw "Missing $BinDir\wsl\x86_64\disk-treemap-server, the WSL server; build it with: task wsl-server"
+}
+if (-not (Test-Path (Join-Path $BinDir 'THIRD_PARTY_NOTICES.html'))) {
+    throw "Missing $BinDir\THIRD_PARTY_NOTICES.html, the licenses of what is compiled in; write it with: task notices"
 }
 & $iscc /Q "/DAppVersion=$version" "/DBinDir=$(Resolve-Path $BinDir)" "/DOutDir=$((New-Item -ItemType Directory -Force $OutDir).FullName)" installer\disk-treemap.iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit $LASTEXITCODE)." }

@@ -56,6 +56,8 @@ Source: "{#BinDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\wsl\x86_64\disk-treemap-server"; DestDir: "{app}\wsl\x86_64"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+; The licenses of what is compiled in, from scripts\build-notices.ps1.
+Source: "{#BinDir}\THIRD_PARTY_NOTICES.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

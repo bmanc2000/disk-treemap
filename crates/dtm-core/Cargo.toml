@@ -3,6 +3,7 @@ name = "dtm-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 rayon = "1.12.0"

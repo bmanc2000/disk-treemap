@@ -90,10 +90,15 @@ tasks:
       - cmd: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
         platforms: [windows]
 
+  notices:
+    desc: "Write target/release/THIRD_PARTY_NOTICES.html, the licenses of what a release contains; needs cargo-about"
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-notices.ps1
+
   installer:
-    desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6 and `task wsl-server`"
+    desc: "Windows: build the installer (target/installer/*-setup.exe); needs Inno Setup 6, cargo-about and `task wsl-server`"
     platforms: [windows]
-    deps: [build:release]
+    deps: [build:release, notices]
     cmds:
       - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1
 

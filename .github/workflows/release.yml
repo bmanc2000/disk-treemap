@@ -39,6 +39,16 @@ jobs:
           name: wsl-server
           path: target/x86_64-unknown-linux-musl/release/disk-treemap-server
           if-no-files-found: error
+      - name: Third-party notices
+        shell: pwsh
+        run: |
+          cargo install --locked --features cli cargo-about@0.9.3
+          ./scripts/build-notices.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: target/release/THIRD_PARTY_NOTICES.html
+          if-no-files-found: error
 
   release:
     needs: server
@@ -93,6 +103,10 @@ jobs:
         with:
           name: wsl-server
           path: target/release/wsl/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: target/release
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -129,7 +143,7 @@ jobs:
           Copy-Item target\release\disk-treemap.exe, target\release\dtm_preview.dll "$stage\target\release"
           Copy-Item target\release\wsl "$stage\target\release" -Recurse
           Copy-Item scripts\install.ps1, scripts\uninstall.ps1 "$stage\scripts"
-          Copy-Item README.md, LICENSE $stage
+          Copy-Item README.md, LICENSE, target\release\THIRD_PARTY_NOTICES.html $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist\$name.zip"
           Push-Location dist
           Get-ChildItem -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object {

@@ -15,7 +15,7 @@ env:
 
 jobs:
   build-test:
-    # Needs the WSL server the linux job builds, for the installer.
+    # Needs the WSL server and the notices the linux job makes, for the installer.
     needs: linux
     runs-on: windows-latest
     steps:
@@ -42,6 +42,10 @@ jobs:
         with:
           name: wsl-server
           path: target/release/wsl/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: target/release
       - name: Installer
         shell: pwsh
         run: ./scripts/build-installer.ps1
@@ -68,5 +72,16 @@ jobs:
         with:
           name: wsl-server
           path: target/x86_64-unknown-linux-musl/release/disk-treemap-server
+          if-no-files-found: error
+          retention-days: 7
+      - name: Third-party notices
+        shell: pwsh
+        run: |
+          cargo install --locked --features cli cargo-about@0.9.3
+          ./scripts/build-notices.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: target/release/THIRD_PARTY_NOTICES.html
           if-no-files-found: error
           retention-days: 7

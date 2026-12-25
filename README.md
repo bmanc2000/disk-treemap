@@ -87,7 +87,7 @@ app, and its `.deb`, ended with 1.1.1.
 ## Install from a build
 
 `task installer` builds the Windows installer into `target\installer` (it needs Inno Setup:
-`winget install JRSoftware.InnoSetup`). For development there are also scripts.
+`winget install JRSoftware.InnoSetup`, and what [RELEASING](docs/RELEASING.md) lists). For development there are also scripts.
 `scripts\install.ps1` copies the binaries to `%ProgramFiles%\DiskTreemap` and registers the
 "Open in Disk Treemap" context-menu entry and the preview handler. Run it from an elevated
 PowerShell, from the repo root or the unzipped portable release:
@@ -113,3 +113,7 @@ Design notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Progress: [docs/PLAN
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Releases also contain third-party software under its own licenses: Rust crates, egui's fonts and, in
+the WSL server, musl. The installer and the zip carry these licenses in `THIRD_PARTY_NOTICES.html`
+([how it is made](docs/RELEASING.md#third-party-notices)).
