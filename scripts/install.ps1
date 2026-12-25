@@ -52,6 +52,11 @@ if (Test-Path $exeSrc) {
 $wslSrc = Join-Path $src 'wsl'
 if (Test-Path $wslSrc) { Copy-Item $wslSrc $bin -Recurse -Force }
 
+# The licenses: beside the scripts' folder in the portable zip, in target\<Profile> in a checkout.
+foreach ($f in (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY_NOTICES.html'), (Join-Path $src 'THIRD_PARTY_NOTICES.html')) {
+    if (Test-Path $f) { Copy-Item $f $bin -Force }
+}
+
 function Set-Default([string]$Path, [string]$Value) {
     New-Item -Path $Path -Force | Out-Null
     Set-ItemProperty -Path $Path -Name '(default)' -Value $Value

@@ -3,6 +3,7 @@ name = "dtm-layout"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 dtm-core = { path = "../dtm-core" }

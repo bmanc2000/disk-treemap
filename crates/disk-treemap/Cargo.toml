@@ -3,6 +3,7 @@ name = "disk-treemap"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "A fast disk-usage viewer: a multi-threaded scan shown as a live, squarified treemap"
 repository = "https://github.com/bmanc2000/disk-treemap"
 readme = "../../README.md"

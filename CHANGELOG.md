@@ -6,6 +6,10 @@ What changed in each release of Disk Treemap. Add to **Unreleased** as changes l
 
 ## [Unreleased]
 
+### Added
+- The installer and the portable zip carry `THIRD_PARTY_NOTICES.html`, the licenses of the software
+  that is compiled into the app and the WSL server.
+
 ## [2.0.1] - 2026-12-20
 
 ### Fixed
